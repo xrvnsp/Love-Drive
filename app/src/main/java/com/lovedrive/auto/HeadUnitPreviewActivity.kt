@@ -1,10 +1,15 @@
 package com.lovedrive.auto
 
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.lovedrive.auto.databinding.ActivityHeadUnitPreviewBinding
 
 class HeadUnitPreviewActivity : AppCompatActivity() {
@@ -20,16 +25,38 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
     private var elapsedTick = 0
     private var isSplitMode = true
     private var isLetterPlaying = false
+    private var isPlaying = true
+
+    private val carSyncListener: (String) -> Unit = { action ->
+        handler.post {
+            when (action) {
+                PhotoRepository.SYNC_TOGGLE_PLAY -> {
+                    isPlaying = !isPlaying
+                    elapsedTick = 0
+                }
+                PhotoRepository.SYNC_RELOAD -> {
+                    photos = PhotoRepository.getPhotos(this)
+                    if (photos.isNotEmpty() && currentIndex >= photos.size) {
+                        currentIndex = 0
+                    }
+                    isLetterPlaying = PhotoRepository.getCarTickerEnabled(this)
+                    updateLetterTicker()
+                    renderPhoto()
+                }
+            }
+        }
+    }
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            if (photos.isEmpty()) return
-            val intervalSec = PhotoRepository.getIntervalSeconds(this@HeadUnitPreviewActivity)
-            elapsedTick++
-            if (elapsedTick >= intervalSec) {
-                elapsedTick = 0
-                currentIndex = (currentIndex + 1) % photos.size
-                renderPhoto()
+            if (isPlaying && photos.isNotEmpty()) {
+                val intervalSec = PhotoRepository.getIntervalSeconds(this@HeadUnitPreviewActivity)
+                elapsedTick++
+                if (elapsedTick >= intervalSec) {
+                    elapsedTick = 0
+                    currentIndex = (currentIndex + 1) % photos.size
+                    renderPhoto()
+                }
             }
             handler.postDelayed(this, 1000L)
         }
@@ -37,16 +64,35 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // DO-1: Only request landscape on phone display when hardware supports it; never lock on car display
+        val displayId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            display?.displayId ?: Display.DEFAULT_DISPLAY
+        } else {
+            Display.DEFAULT_DISPLAY
+        }
+        val isCarDisplay = displayId != Display.DEFAULT_DISPLAY
+        if (!isCarDisplay && packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_LANDSCAPE)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+
         binding = ActivityHeadUnitPreviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // AR-1 / AR-2: Protect interactive UI from system bars and display cutouts
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
         photos = PhotoRepository.getPhotos(this)
+        PhotoRepository.registerCarSyncListener(carSyncListener)
 
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnModeSplit.setOnClickListener { val startWithLetter = intent.getBooleanExtra(EXTRA_START_LETTER, false)
-        isLetterPlaying = startWithLetter
-        setSplitMode(!startWithLetter)
-        updateLetterTicker() }
+        binding.btnModeSplit.setOnClickListener { setSplitMode(true) }
         binding.btnModeFull.setOnClickListener { setSplitMode(false) }
         binding.btnToggleLetter.setOnClickListener {
             isLetterPlaying = !isLetterPlaying
@@ -77,13 +123,26 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
         }
 
         val startWithLetter = intent.getBooleanExtra(EXTRA_START_LETTER, false)
-        isLetterPlaying = startWithLetter
-        setSplitMode(!startWithLetter)
+        // In Android Auto parked mode (CAR_LAUNCHER), launch directly into Full Photo + scrolling letter
+        val startFull = isCarDisplay || startWithLetter
+        isLetterPlaying = if (isCarDisplay) PhotoRepository.getCarTickerEnabled(this) else startWithLetter
+        setSplitMode(!startFull)
         updateLetterTicker()
         renderPhoto()
-        if (photos.isNotEmpty()) {
-            handler.postDelayed(tickRunnable, 1000L)
-        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        photos = PhotoRepository.getPhotos(this)
+        renderPhoto()
+        handler.removeCallbacks(tickRunnable)
+        handler.postDelayed(tickRunnable, 1000L)
+    }
+
+    override fun onPause() {
+        // DD-2 / DD-3: Pause playback when Android Auto overlays parked activity on drive start
+        handler.removeCallbacks(tickRunnable)
+        super.onPause()
     }
 
     private fun setSplitMode(isSplit: Boolean) {
@@ -124,10 +183,11 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
         if (photos.isEmpty()) {
             binding.ivCarPhoto.setImageResource(R.drawable.ic_love_drive)
             binding.tvCarTitle.text = greeting
-            binding.tvCarSubtitle.text = "$reservedNote • Add photos to preview"
+            binding.tvCarSubtitle.text = if (reservedNote.isNotEmpty()) "$reservedNote • Add photos to preview" else "Add photos in Love Drive phone app"
             return
         }
 
+        if (currentIndex >= photos.size) currentIndex = 0
         val photo = photos[currentIndex]
         val targetW = if (isSplitMode) 560 else 1280
         val targetH = if (isSplitMode) 620 else 640
@@ -138,6 +198,7 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        PhotoRepository.unregisterCarSyncListener(carSyncListener)
         handler.removeCallbacks(tickRunnable)
         super.onDestroy()
     }

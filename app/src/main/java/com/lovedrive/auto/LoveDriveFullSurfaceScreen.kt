@@ -27,6 +27,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     private val handler = Handler(Looper.getMainLooper())
     private var surfaceContainer: SurfaceContainer? = null
     private var visibleRect: Rect = Rect()
+    private var stableRect: Rect = Rect()
     private var photos: List<LovePhoto> = emptyList()
     private var currentIndex = 0
     private var isPlaying = true
@@ -37,6 +38,30 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     private var lastAdvanceMs = System.currentTimeMillis()
     private lateinit var voiceHelper: VoiceGreetingHelper
     private var hasGreeted = false
+
+    private val carSyncListener: (String) -> Unit = { action ->
+        handler.post {
+            when (action) {
+                PhotoRepository.SYNC_TOGGLE_PLAY -> {
+                    isPlaying = !isPlaying
+                    lastAdvanceMs = System.currentTimeMillis()
+                    invalidate()
+                    drawFrameToSurface()
+                }
+                PhotoRepository.SYNC_RELOAD -> {
+                    photos = PhotoRepository.getPhotos(carContext)
+                    isTickerActive = PhotoRepository.getCarTickerEnabled(carContext)
+                    if (photos.isNotEmpty() && currentIndex >= photos.size) {
+                        currentIndex = 0
+                    }
+                    cachedKey = null
+                    cachedFrame = null
+                    invalidate()
+                    drawFrameToSurface()
+                }
+            }
+        }
+    }
 
     private val renderRunnable = object : Runnable {
         override fun run() {
@@ -61,11 +86,13 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         voiceHelper = VoiceGreetingHelper(carContext)
         isTickerActive = PhotoRepository.getCarTickerEnabled(carContext)
         photos = PhotoRepository.getPhotos(carContext)
+        PhotoRepository.registerCarSyncListener(carSyncListener)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
     }
 
     override fun onStart(owner: LifecycleOwner) {
         photos = PhotoRepository.getPhotos(carContext)
+        isTickerActive = PhotoRepository.getCarTickerEnabled(carContext)
         lastAdvanceMs = System.currentTimeMillis()
         if (!hasGreeted) {
             hasGreeted = true
@@ -80,6 +107,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        PhotoRepository.unregisterCarSyncListener(carSyncListener)
         handler.removeCallbacks(renderRunnable)
         voiceHelper.shutdown()
     }
@@ -92,12 +120,12 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
-        visibleRect = visibleArea
+        visibleRect = Rect(visibleArea)
         drawFrameToSurface()
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
-        if (visibleRect.isEmpty) visibleRect = stableArea
+        stableRect = Rect(stableArea)
         drawFrameToSurface()
     }
 
@@ -149,12 +177,28 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         }
     }
 
+    private fun resolveSafeArea(w: Int, h: Int): Rect {
+        val candidate = when {
+            !visibleRect.isEmpty -> visibleRect
+            !stableRect.isEmpty -> stableRect
+            else -> Rect(0, 0, w, h)
+        }
+        val left = candidate.left.coerceIn(0, w - 1)
+        val top = candidate.top.coerceIn(0, h - 1)
+        val right = candidate.right.coerceIn(left + 1, w)
+        val bottom = candidate.bottom.coerceIn(top + 1, h)
+        return Rect(left, top, right, bottom)
+    }
+
     private fun drawFrameToSurface() {
         val container = surfaceContainer ?: return
         val surface = container.surface ?: return
         if (!surface.isValid) return
         val w = container.width.coerceAtLeast(1)
         val h = container.height.coerceAtLeast(1)
+        val safe = resolveSafeArea(w, h)
+        val safeW = safe.width().toFloat().coerceAtLeast(1f)
+        val safeH = safe.height().toFloat().coerceAtLeast(1f)
 
         val canvas = try {
             surface.lockCanvas(null)
@@ -185,7 +229,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 }
             }
 
-            // Top translucent greeting header
+            // Top translucent greeting header anchored inside Android Auto's visibleArea safe insets
             val greeting = PhotoRepository.getTimeGreeting("Kayalvizhi")
             val topTitle = if (photos.isNotEmpty()) {
                 "$greeting  •  ${currentIndex + 1}/${photos.size}"
@@ -193,51 +237,68 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 "$greeting  •  Add photos in Love Drive phone app"
             }
 
-            val topBarH = h * 0.095f
+            val topBarH = (safeH * 0.11f).coerceIn(44f, 84f)
+            val topBarTop = safe.top.toFloat()
             val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(155, 16, 12, 22)
+                color = Color.argb(165, 16, 12, 22)
             }
-            canvas.drawRect(0f, 0f, w.toFloat(), topBarH, topPaint)
+            canvas.drawRect(
+                safe.left.toFloat(),
+                topBarTop,
+                safe.right.toFloat(),
+                topBarTop + topBarH,
+                topPaint
+            )
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = h * 0.042f
+                textSize = (topBarH * 0.48f).coerceIn(20f, 38f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.LEFT
             }
             val fmTop = titlePaint.fontMetrics
-            val topTextY = (topBarH / 2f) - (fmTop.ascent + fmTop.descent) / 2f
-            canvas.drawText(topTitle, w * 0.035f, topTextY, titlePaint)
+            val topTextY = (topBarTop + topBarH / 2f) - (fmTop.ascent + fmTop.descent) / 2f
+            canvas.drawText(topTitle, safe.left + safeW * 0.03f, topTextY, titlePaint)
 
-            // Bottom continuous 20 FPS news-scroll ticker bar
+            // Bottom continuous 20 FPS news-scroll ticker anchored inside visibleArea safe insets
             if (isTickerActive) {
-                val barH = h * 0.105f
-                val barTop = h - barH
+                val barH = (safeH * 0.12f).coerceIn(48f, 92f)
+                val barBottom = safe.bottom.toFloat()
+                val barTop = (barBottom - barH).coerceAtLeast(topBarTop + topBarH)
                 val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(215, 38, 12, 28)
+                    color = Color.argb(220, 38, 12, 28)
                 }
-                canvas.drawRect(0f, barTop, w.toFloat(), h.toFloat(), barPaint)
+                canvas.drawRect(
+                    safe.left.toFloat(),
+                    barTop,
+                    safe.right.toFloat(),
+                    barBottom,
+                    barPaint
+                )
 
                 val tickerStr = buildTickerText()
                 val tickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(253, 230, 138)
-                    textSize = h * 0.043f
+                    textSize = (barH * 0.46f).coerceIn(20f, 38f)
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.LEFT
                 }
                 val textWidth = tickerPaint.measureText(tickerStr).coerceAtLeast(1f)
-                tickerPixelX -= (w * 0.0045f)
+                tickerPixelX -= (safeW * 0.0045f)
                 if (tickerPixelX <= -textWidth) {
                     tickerPixelX += textWidth
                 }
 
+                val saveCount = canvas.save()
+                canvas.clipRect(safe.left.toFloat(), barTop, safe.right.toFloat(), barBottom)
                 val fm = tickerPaint.fontMetrics
-                val textY = (barTop + barH / 2f) - (fm.ascent + fm.descent) / 2f
-                var drawX = tickerPixelX
-                while (drawX < w) {
+                val textY = (barTop + (barBottom - barTop) / 2f) - (fm.ascent + fm.descent) / 2f
+                var drawX = safe.left + tickerPixelX
+                while (drawX < safe.right) {
                     canvas.drawText(tickerStr, drawX, textY, tickerPaint)
                     drawX += textWidth
                 }
+                canvas.restoreToCount(saveCount)
             }
         } finally {
             try {

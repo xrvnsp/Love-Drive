@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
             val sec = value.toInt()
             PhotoRepository.setIntervalSeconds(this, sec)
             binding.tvIntervalLabel.text = "Slide Interval: ${sec}s"
+            notifyServiceReload()
         }
 
         binding.btnAddPhotos.setOnClickListener {
@@ -95,9 +96,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTogglePlay.setOnClickListener {
-            startService(Intent(this, LoveDriveMediaService::class.java).apply {
-                action = LoveDriveMediaService.ACTION_TOGGLE
-            })
+            PhotoRepository.notifyCarSync(PhotoRepository.SYNC_TOGGLE_PLAY)
         }
 
         refreshList()
@@ -158,9 +157,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun notifyServiceReload() {
-        startService(Intent(this, LoveDriveMediaService::class.java).apply {
-            action = LoveDriveMediaService.ACTION_RELOAD
-        })
+        PhotoRepository.notifyCarSync(PhotoRepository.SYNC_RELOAD)
     }
 
     override fun onDestroy() {

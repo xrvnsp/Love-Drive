@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.media.ExifInterface
 import android.net.Uri
 import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
 import java.io.FileOutputStream
 import java.time.LocalDate
 import java.time.LocalTime
@@ -60,6 +61,28 @@ object PhotoRepository {
     private const val KEY_CAR_TICKER = "car_ticker"
     private const val DEFAULT_MARRIAGE_DATE = "2024-01-21"
     private const val PHOTO_DIR = "love_drive_photos"
+
+    const val SYNC_RELOAD = "sync_reload"
+    const val SYNC_TOGGLE_PLAY = "sync_toggle_play"
+
+    private val syncListeners = CopyOnWriteArraySet<(String) -> Unit>()
+
+    fun registerCarSyncListener(listener: (String) -> Unit) {
+        syncListeners.add(listener)
+    }
+
+    fun unregisterCarSyncListener(listener: (String) -> Unit) {
+        syncListeners.remove(listener)
+    }
+
+    fun notifyCarSync(action: String) {
+        for (listener in syncListeners) {
+            try {
+                listener(action)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private val BIRTHDAYS = listOf(
         BirthdayEntry(4, 21, "Kayalvizhi (Wife)"),

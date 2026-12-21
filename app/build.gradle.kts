@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.lovedrive.auto"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.lovedrive.auto"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 16
-        versionName = "6.1"
+        targetSdk = 35
+        versionCode = 17
+        versionName = "6.2"
     }
 
     buildTypes {
@@ -45,7 +45,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.activity:activity-ktx:1.9.2")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
-    implementation("androidx.media:media:1.7.0")
     implementation("androidx.car.app:app:1.4.0")
     implementation("androidx.car.app:app-projected:1.4.0")
 }

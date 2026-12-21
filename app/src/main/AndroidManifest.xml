@@ -1,19 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- True Fullscreen Surface rendering on Android Auto head unit -->
+    <!-- True Fullscreen Surface rendering on Android Auto head unit (Driving Mode) -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
+    <!-- DO-1: Declare car-unsupported hardware features as optional -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <application
         android:allowBackup="true"
+        android:appCategory="game"
         android:icon="@drawable/ic_love_drive"
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_love_drive"
         android:supportsRtl="true"
         android:theme="@style/Theme.LoveDrive">
 
-        <!-- Template-only descriptor so Android Auto ALWAYS launches the Fullscreen Canvas -->
+        <!-- Template-only descriptor so Android Auto launches the Fullscreen Canvas while driving -->
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
@@ -22,8 +29,10 @@
             android:name="androidx.car.app.minCarApiLevel"
             android:value="1" />
 
+        <!-- Phone Companion UI (LS-C1 display continuity configChanges) -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|density"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -31,17 +40,24 @@
             </intent-filter>
         </activity>
 
+        <!-- Fullscreen Head Unit Player & Android Auto Parked Mode (Android 15+ CAR_LAUNCHER) -->
         <activity
             android:name=".HeadUnitPreviewActivity"
-            android:exported="false"
-            android:screenOrientation="sensorLandscape" />
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|density"
+            android:exported="true"
+            android:label="Love Drive (Parked)">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+            </intent-filter>
+        </activity>
 
-        <!-- Pure Fullscreen Surface Canvas Service (replaces Media player conflict) -->
+        <!-- Driving-Mode Fullscreen Surface Canvas Service -->
         <service
             android:name=".LoveDriveCarAppService"
             android:exported="true"
-            android:label="@string/app_name"
-            android:icon="@drawable/ic_love_drive">
+            android:icon="@drawable/ic_love_drive"
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.NAVIGATION" />
