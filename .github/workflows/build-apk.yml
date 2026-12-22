@@ -1,4 +1,4 @@
-name: Build LoveDrive APK
+name: Build & Release LoveDrive APK
 
 on:
   push:
@@ -39,9 +39,45 @@ jobs:
           name: LoveDrive-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish Direct APK to Latest Release
+      - name: Publish Versioned Tag & GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          TAG="v${VERSION}"
+          echo "Publishing release ${TAG} (commit ${{ github.sha }})"
+
           cp app/build/outputs/apk/debug/app-debug.apk LoveDrive-debug.apk
-          gh release upload latest LoveDrive-debug.apk --clobber ||           gh release create latest LoveDrive-debug.apk             --target "${{ github.sha }}"             --title "Love Drive Latest APK"             --notes "Automated build #${{ github.run_number }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "LoveDrive-${TAG}-debug.apk"
+
+          NOTES=""
+          if [ -f CHANGELOG.md ]; then
+            NOTES=$(awk -v ver="## [${VERSION}]" '
+              index($0, ver) == 1 { found=1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md || true)
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" LoveDrive-debug.apk "LoveDrive-${TAG}-debug.apk" --clobber
+            if [ -n "${NOTES}" ]; then
+              gh release edit "${TAG}" --title "Love Drive ${TAG}" --notes "${NOTES}" --latest
+            else
+              gh release edit "${TAG}" --title "Love Drive ${TAG}" --latest
+            fi
+          else
+            if [ -n "${NOTES}" ]; then
+              gh release create "${TAG}" LoveDrive-debug.apk "LoveDrive-${TAG}-debug.apk" \
+                --target "${{ github.sha }}" \
+                --title "Love Drive ${TAG}" \
+                --notes "${NOTES}" \
+                --latest
+            else
+              gh release create "${TAG}" LoveDrive-debug.apk "LoveDrive-${TAG}-debug.apk" \
+                --target "${{ github.sha }}" \
+                --title "Love Drive ${TAG}" \
+                --generate-notes \
+                --latest
+            fi
+          fi
