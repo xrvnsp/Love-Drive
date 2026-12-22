@@ -1,5 +1,6 @@
 package com.lovedrive.auto
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -45,6 +46,14 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    private val locationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val msg = if (granted) "GPS speed enabled on car HUD" else "Showing live clock only (no GPS)"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        notifyServiceReload()
     }
 
     private val pickMedia = registerForActivityResult(
@@ -128,6 +137,22 @@ class MainActivity : AppCompatActivity() {
         binding.switchVoiceGreeting.setOnCheckedChangeListener { _, isChecked ->
             PhotoRepository.setVoiceGreetingEnabled(this, isChecked)
             if (isChecked) voiceHelper.speakStartupGreeting()
+        }
+
+        binding.switchNightDim.isChecked = PhotoRepository.getNightDimEnabled(this)
+        binding.switchNightDim.setOnCheckedChangeListener { _, isChecked ->
+            PhotoRepository.setNightDimEnabled(this, isChecked)
+            notifyServiceReload()
+        }
+
+        binding.switchClockSpeedHud.isChecked = PhotoRepository.getClockSpeedHudEnabled(this)
+        binding.switchClockSpeedHud.setOnCheckedChangeListener { _, isChecked ->
+            PhotoRepository.setClockSpeedHudEnabled(this, isChecked)
+            if (isChecked && !SpeedHudHelper.hasLocationPermission(this)) {
+                locationPermLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            } else {
+                notifyServiceReload()
+            }
         }
 
         val savedInterval = PhotoRepository.getIntervalSeconds(this)

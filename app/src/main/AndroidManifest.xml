@@ -5,6 +5,10 @@
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
+    <!-- Optional GPS speed HUD pill (clock works without location) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- Foreground service permissions for MediaProjection phone-to-car mirroring (Android 14/15) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -15,6 +19,7 @@
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
     <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -69,7 +74,7 @@
             </intent-filter>
         </service>
 
-        <!-- Workaround #3: Live Spotify / YT Music Now Playing pill via MediaSessionManager -->
+        <!-- Live Spotify / YT Music Now Playing pill via MediaSessionManager -->
         <service
             android:name=".NowPlayingListenerService"
             android:exported="true"
@@ -80,7 +85,7 @@
             </intent-filter>
         </service>
 
-        <!-- Workaround #4: MediaProjection Phone-to-Car Surface Mirroring Service -->
+        <!-- MediaProjection Phone-to-Car Surface Mirroring Service -->
         <service
             android:name=".CarMirrorService"
             android:exported="false"

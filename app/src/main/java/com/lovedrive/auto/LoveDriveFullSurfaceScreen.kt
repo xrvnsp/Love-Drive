@@ -22,6 +22,8 @@ import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 class LoveDriveFullSurfaceScreen(carContext: CarContext) :
@@ -32,6 +34,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     companion object {
         private const val CROSSFADE_DURATION_MS = 450L
         private const val FRAME_INTERVAL_MS = 16L // ~60 FPS on hardware canvas
+        private val CLOCK_FMT = DateTimeFormatter.ofPattern("h:mm a")
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -43,6 +46,8 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     private var currentIndex = 0
     private var isPlaying = true
     private var isTickerActive = true
+    private var isNightDimEnabled = true
+    private var isClockSpeedHudEnabled = true
     private var isMirrorBound = false
     private var tickerPixelX = 0f
     private var cachedKey: String? = null
@@ -51,6 +56,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     private var transitionStartMs = 0L
     private var lastAdvanceMs = System.currentTimeMillis()
     private lateinit var voiceHelper: VoiceGreetingHelper
+    private lateinit var speedHudHelper: SpeedHudHelper
     private var hasGreeted = false
 
     private val carSyncListener: (String) -> Unit = { action ->
@@ -65,6 +71,9 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 PhotoRepository.SYNC_RELOAD -> {
                     photos = PhotoRepository.getPhotos(carContext)
                     isTickerActive = PhotoRepository.getCarTickerEnabled(carContext)
+                    isNightDimEnabled = PhotoRepository.getNightDimEnabled(carContext)
+                    isClockSpeedHudEnabled = PhotoRepository.getClockSpeedHudEnabled(carContext)
+                    if (isClockSpeedHudEnabled) speedHudHelper.start() else speedHudHelper.stop()
                     if (photos.isNotEmpty() && currentIndex >= photos.size) {
                         currentIndex = 0
                     }
@@ -114,6 +123,18 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         cachedFrame = null
     }
 
+    private fun isNightDriveActive(): Boolean {
+        if (!isNightDimEnabled) return false
+        val hour = LocalTime.now().hour
+        val afterSunset = hour >= 18 || hour < 6
+        val carDark = try {
+            carContext.isDarkMode
+        } catch (_: Exception) {
+            false
+        }
+        return carDark || afterSunset
+    }
+
     private fun syncMirrorBinding() {
         val container = surfaceContainer
         if (CarMirrorService.isMirroringActive && container != null) {
@@ -139,7 +160,10 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
 
     override fun onCreate(owner: LifecycleOwner) {
         voiceHelper = VoiceGreetingHelper(carContext)
+        speedHudHelper = SpeedHudHelper(carContext)
         isTickerActive = PhotoRepository.getCarTickerEnabled(carContext)
+        isNightDimEnabled = PhotoRepository.getNightDimEnabled(carContext)
+        isClockSpeedHudEnabled = PhotoRepository.getClockSpeedHudEnabled(carContext)
         photos = PhotoRepository.getPhotos(carContext)
         PhotoRepository.registerCarSyncListener(carSyncListener)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
@@ -148,6 +172,9 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     override fun onStart(owner: LifecycleOwner) {
         photos = PhotoRepository.getPhotos(carContext)
         isTickerActive = PhotoRepository.getCarTickerEnabled(carContext)
+        isNightDimEnabled = PhotoRepository.getNightDimEnabled(carContext)
+        isClockSpeedHudEnabled = PhotoRepository.getClockSpeedHudEnabled(carContext)
+        if (isClockSpeedHudEnabled) speedHudHelper.start() else speedHudHelper.stop()
         lastAdvanceMs = System.currentTimeMillis()
         if (!hasGreeted) {
             hasGreeted = true
@@ -158,6 +185,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
 
     override fun onStop(owner: LifecycleOwner) {
         handler.removeCallbacks(renderRunnable)
+        speedHudHelper.stop()
         if (isMirrorBound) {
             CarMirrorService.detachCarSurface()
             isMirrorBound = false
@@ -167,6 +195,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     override fun onDestroy(owner: LifecycleOwner) {
         PhotoRepository.unregisterCarSyncListener(carSyncListener)
         handler.removeCallbacks(renderRunnable)
+        speedHudHelper.stop()
         if (isMirrorBound) {
             CarMirrorService.detachCarSurface()
             isMirrorBound = false
@@ -202,7 +231,6 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         }
     }
 
-    // Workaround #2: Direct canvas touch zones (Car App API 5+)
     override fun onClick(x: Float, y: Float) {
         if (isMirrorBound) return
         val container = surfaceContainer ?: return
@@ -226,7 +254,6 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         }
     }
 
-    // Workaround #2: Swipe left/right gestures on canvas (Car App API 2+)
     override fun onFling(velocityX: Float, velocityY: Float) {
         if (isMirrorBound) return
         if (abs(velocityX) > 250f && abs(velocityX) > abs(velocityY)) {
@@ -298,8 +325,8 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         val safeW = safe.width().toFloat().coerceAtLeast(1f)
         val safeH = safe.height().toFloat().coerceAtLeast(1f)
         val pad = (safeW * 0.022f).coerceIn(14f, 30f)
+        val nightActive = isNightDriveActive()
 
-        // Workaround #1: Prefer GPU-accelerated lockHardwareCanvas() with safe CPU fallback
         val canvas = try {
             surface.lockHardwareCanvas()
         } catch (_: Exception) {
@@ -332,7 +359,6 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     val now = System.currentTimeMillis()
                     val intervalMs = (PhotoRepository.getIntervalSeconds(carContext) * 1000L).coerceAtLeast(3000L)
                     val slideFraction = ((now - lastAdvanceMs).toFloat() / intervalMs.toFloat()).coerceIn(0f, 1f)
-                    // Subtle 60 FPS Ken Burns slow zoom (1.00x -> 1.05x) + gentle pan
                     val kbScale = if (isPlaying) 1.0f + (0.05f * slideFraction) else 1.02f
                     val panDir = if (currentIndex % 2 == 0) 1f else -1f
                     val kbPanX = if (isPlaying) panDir * (w * 0.012f * (slideFraction - 0.5f)) else 0f
@@ -361,12 +387,20 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 }
             }
 
+            // Night-drive auto-dimming scrim (prevents cabin glare after sunset or when headlights are on)
+            if (nightActive) {
+                val nightDimPaint = Paint().apply {
+                    color = Color.argb(96, 6, 4, 12)
+                }
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), nightDimPaint)
+            }
+
             // Subtle ambient edge vignettes
             val topFadeH = (safeH * 0.20f).coerceIn(70f, 150f)
             val topVignette = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f, safe.top.toFloat(), 0f, safe.top + topFadeH,
-                    Color.argb(135, 10, 8, 13), Color.argb(0, 10, 8, 13),
+                    Color.argb(if (nightActive) 165 else 135, 10, 8, 13), Color.argb(0, 10, 8, 13),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -376,19 +410,21 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             val bottomVignette = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f, safe.bottom - bottomFadeH, 0f, safe.bottom.toFloat(),
-                    Color.argb(0, 10, 8, 13), Color.argb(165, 10, 8, 13),
+                    Color.argb(0, 10, 8, 13), Color.argb(if (nightActive) 195 else 165, 10, 8, 13),
                     Shader.TileMode.CLAMP
                 )
             }
             canvas.drawRect(0f, safe.bottom - bottomFadeH, w.toFloat(), safe.bottom.toFloat(), bottomVignette)
 
+            val primaryTextColor = if (nightActive) Color.rgb(232, 226, 236) else Color.WHITE
+            val accentGoldColor = if (nightActive) Color.rgb(245, 208, 118) else Color.rgb(253, 230, 138)
             val glassFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(168, 22, 14, 26)
+                color = if (nightActive) Color.argb(190, 14, 10, 20) else Color.argb(168, 22, 14, 26)
             }
             val glassStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 1.6f
-                color = Color.argb(72, 255, 255, 255)
+                color = if (nightActive) Color.argb(52, 255, 255, 255) else Color.argb(72, 255, 255, 255)
             }
 
             // Top-left floating frosted glass greeting pill
@@ -396,14 +432,14 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             val pillH = (safeH * 0.105f).coerceIn(44f, 76f)
             val pillRadius = pillH / 2f
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                color = primaryTextColor
                 textSize = (pillH * 0.45f).coerceIn(19f, 34f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.LEFT
             }
             val greetingText = if (photos.isNotEmpty()) greeting else "$greeting • Add photos on phone"
             val hPad = pillH * 0.45f
-            val maxGreetingW = (safeW * 0.72f).coerceAtLeast(180f)
+            val maxGreetingW = (safeW * 0.56f).coerceAtLeast(180f)
             val greetingPillW = (titlePaint.measureText(greetingText) + hPad * 2f).coerceAtMost(maxGreetingW)
             val greetingRect = RectF(
                 safe.left + pad,
@@ -421,7 +457,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             canvas.drawText(greetingText, greetingRect.left + hPad, topTextY, titlePaint)
             canvas.restoreToCount(saveGreeting)
 
-            // Workaround #3: Live Now Playing frosted glass pill below greeting
+            // Live Now Playing frosted glass pill below greeting
             val nowPlaying = NowPlayingListenerService.getCurrentTrack()
             if (nowPlaying != null && nowPlaying.isPlaying) {
                 val npText = if (nowPlaying.artist.isNotEmpty()) {
@@ -432,13 +468,13 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 val npH = (pillH * 0.78f).coerceIn(34f, 58f)
                 val npRadius = npH / 2f
                 val npPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(255, 228, 230)
+                    color = if (nightActive) Color.rgb(235, 204, 210) else Color.rgb(255, 228, 230)
                     textSize = (npH * 0.46f).coerceIn(15f, 26f)
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.LEFT
                 }
                 val npPad = npH * 0.42f
-                val npW = (npPaint.measureText(npText) + npPad * 2f).coerceAtMost(safeW * 0.65f)
+                val npW = (npPaint.measureText(npText) + npPad * 2f).coerceAtMost(safeW * 0.58f)
                 val npRect = RectF(
                     greetingRect.left,
                     greetingRect.bottom + 8f,
@@ -456,19 +492,20 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             }
 
             // Top-right frosted glass slide counter pill
+            var rightCursorX = safe.right - pad
             if (photos.isNotEmpty()) {
                 val countText = "${currentIndex + 1} / ${photos.size}"
                 val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(253, 230, 138)
+                    color = accentGoldColor
                     textSize = (pillH * 0.42f).coerceIn(18f, 30f)
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
-                val countW = (countPaint.measureText(countText) + hPad * 1.6f).coerceAtLeast(pillH * 1.4f)
+                val countW = (countPaint.measureText(countText) + hPad * 1.4f).coerceAtLeast(pillH * 1.35f)
                 val countRect = RectF(
-                    safe.right - pad - countW,
+                    rightCursorX - countW,
                     greetingRect.top,
-                    safe.right - pad,
+                    rightCursorX,
                     greetingRect.bottom
                 )
                 if (countRect.left > greetingRect.right + 10f) {
@@ -477,7 +514,39 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     val fmC = countPaint.fontMetrics
                     val countY = countRect.centerY() - (fmC.ascent + fmC.descent) / 2f
                     canvas.drawText(countText, countRect.centerX(), countY, countPaint)
+                    rightCursorX = countRect.left - 10f
                 }
+            }
+
+            // Minimal frosted glass Clock + GPS Speed HUD pill (top-right, beside counter or below if narrow)
+            if (isClockSpeedHudEnabled) {
+                val clockStr = LocalTime.now().format(CLOCK_FMT)
+                val speedKmh = speedHudHelper.getCurrentSpeedKmh()
+                val nightPrefix = if (nightActive) "🌙 " else ""
+                val hudText = if (speedKmh != null) {
+                    "$nightPrefix$clockStr  •  $speedKmh km/h"
+                } else {
+                    "$nightPrefix$clockStr"
+                }
+                val hudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = primaryTextColor
+                    textSize = (pillH * 0.41f).coerceIn(17f, 29f)
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val hudW = hudPaint.measureText(hudText) + hPad * 1.6f
+                val hudRect = if (rightCursorX - hudW > greetingRect.right + 12f) {
+                    RectF(rightCursorX - hudW, greetingRect.top, rightCursorX, greetingRect.bottom)
+                } else {
+                    val subH = (pillH * 0.80f).coerceIn(36f, 60f)
+                    RectF(safe.right - pad - hudW, greetingRect.bottom + 8f, safe.right - pad, greetingRect.bottom + 8f + subH)
+                }
+                val hudRadius = hudRect.height() / 2f
+                canvas.drawRoundRect(hudRect, hudRadius, hudRadius, glassFill)
+                canvas.drawRoundRect(hudRect, hudRadius, hudRadius, glassStroke)
+                val fmHud = hudPaint.fontMetrics
+                val hudY = hudRect.centerY() - (fmHud.ascent + fmHud.descent) / 2f
+                canvas.drawText(hudText, hudRect.centerX(), hudY, hudPaint)
             }
 
             // Bottom floating frosted glass Love Letter ticker capsule (~60 FPS smooth scroll)
@@ -492,20 +561,19 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 )
                 lastTickerRect = RectF(capsuleRect)
                 val tickerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(192, 30, 14, 28)
+                    color = if (nightActive) Color.argb(210, 18, 10, 20) else Color.argb(192, 30, 14, 28)
                 }
                 canvas.drawRoundRect(capsuleRect, barRadius, barRadius, tickerFill)
                 canvas.drawRoundRect(capsuleRect, barRadius, barRadius, glassStroke)
 
                 val tickerStr = buildTickerText()
                 val tickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(253, 230, 138)
+                    color = accentGoldColor
                     textSize = (barH * 0.45f).coerceIn(19f, 34f)
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.LEFT
                 }
                 val textWidth = tickerPaint.measureText(tickerStr).coerceAtLeast(1f)
-                // Scaled for 60 FPS smoothness (1.5px per 16ms frame on 1280px screen)
                 tickerPixelX -= (capsuleRect.width() * 0.0014f)
                 if (tickerPixelX <= -textWidth) {
                     tickerPixelX += textWidth

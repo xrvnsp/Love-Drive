@@ -59,6 +59,8 @@ object PhotoRepository {
     private const val KEY_VOICE_GREETING = "voice_greeting"
     private const val KEY_LOVE_LETTER = "love_letter"
     private const val KEY_CAR_TICKER = "car_ticker"
+    private const val KEY_NIGHT_DIM = "night_dim"
+    private const val KEY_CLOCK_SPEED_HUD = "clock_speed_hud"
     private const val DEFAULT_MARRIAGE_DATE = "2024-01-21"
     private const val PHOTO_DIR = "love_drive_photos"
 
@@ -470,6 +472,28 @@ object PhotoRepository {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_INTERVAL_SEC, seconds.coerceIn(5, 60))
+            .apply()
+    }
+
+    fun getNightDimEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_NIGHT_DIM, true)
+
+    fun setNightDimEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_NIGHT_DIM, enabled)
+            .apply()
+    }
+
+    fun getClockSpeedHudEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CLOCK_SPEED_HUD, true)
+
+    fun setClockSpeedHudEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_CLOCK_SPEED_HUD, enabled)
             .apply()
     }
 }

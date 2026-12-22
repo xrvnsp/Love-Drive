@@ -2,6 +2,11 @@
 
 All notable changes to **Love Drive** are documented here.
 
+## [6.6] - 2026-12-22
+### Added
+- **Night-Drive Auto-Dimming (`LoveDriveFullSurfaceScreen`):** Automatically applies a cabin-safe warm obsidian dim overlay and softer text luminance when Android Auto enters dark mode (headlights on) or after 6:00 PM until 6:00 AM, toggleable from the phone app.
+- **Live Clock & GPS Speed HUD Pill (`SpeedHudHelper`, `LoveDriveFullSurfaceScreen`):** Renders a minimal frosted glass pill (`h:mm a` + live `km/h` via `LocationManager.GPS_PROVIDER` with 10s stale-fix expiry) on the top-right of the car canvas; gracefully shows clock-only if location permission is declined.
+
 ## [6.5] - 2026-12-22
 ### Added
 - **60 FPS Hardware Canvas & Ken Burns Motion (`LoveDriveFullSurfaceScreen`):** Upgraded surface rendering to GPU-accelerated `lockHardwareCanvas()` (with CPU fallback) and smooth 60 FPS slow-zoom/pan motion across slides.
