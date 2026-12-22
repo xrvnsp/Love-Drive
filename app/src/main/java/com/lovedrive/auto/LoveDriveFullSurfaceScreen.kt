@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
@@ -213,6 +215,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         val safe = resolveSafeArea(w, h)
         val safeW = safe.width().toFloat().coerceAtLeast(1f)
         val safeH = safe.height().toFloat().coerceAtLeast(1f)
+        val pad = (safeW * 0.022f).coerceIn(14f, 30f)
 
         val canvas = try {
             surface.lockCanvas(null)
@@ -221,7 +224,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         } ?: return
 
         try {
-            canvas.drawColor(Color.rgb(12, 10, 16))
+            canvas.drawColor(Color.rgb(10, 8, 13))
             if (photos.isEmpty()) {
                 photos = PhotoRepository.getPhotos(carContext)
             }
@@ -255,104 +258,134 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 }
             }
 
-            // Soft top gradient scrim anchored inside Android Auto's visibleArea safe insets
-            val greeting = PhotoRepository.getTimeGreeting("Kayalvizhi")
-            val topTitle = if (photos.isNotEmpty()) {
-                "$greeting  •  ${currentIndex + 1}/${photos.size}"
-            } else {
-                "$greeting  •  Add photos in Love Drive phone app"
-            }
-
-            val topBarH = (safeH * 0.12f).coerceIn(48f, 92f)
-            val topBarTop = safe.top.toFloat()
-            val topScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Subtle ambient edge vignettes (Apple Music style — lets the photo breathe)
+            val topFadeH = (safeH * 0.20f).coerceIn(70f, 150f)
+            val topVignette = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    0f,
-                    topBarTop,
-                    0f,
-                    topBarTop + topBarH * 1.45f,
-                    intArrayOf(
-                        Color.argb(205, 14, 10, 20),
-                        Color.argb(120, 14, 10, 20),
-                        Color.argb(0, 14, 10, 20)
-                    ),
-                    floatArrayOf(0f, 0.65f, 1f),
+                    0f, safe.top.toFloat(), 0f, safe.top + topFadeH,
+                    Color.argb(135, 10, 8, 13), Color.argb(0, 10, 8, 13),
                     Shader.TileMode.CLAMP
                 )
             }
-            canvas.drawRect(
-                safe.left.toFloat(),
-                topBarTop,
-                safe.right.toFloat(),
-                topBarTop + topBarH * 1.45f,
-                topScrimPaint
-            )
+            canvas.drawRect(0f, safe.top.toFloat(), w.toFloat(), safe.top + topFadeH, topVignette)
 
+            val bottomFadeH = (safeH * 0.24f).coerceIn(85f, 170f)
+            val bottomVignette = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, safe.bottom - bottomFadeH, 0f, safe.bottom.toFloat(),
+                    Color.argb(0, 10, 8, 13), Color.argb(165, 10, 8, 13),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, safe.bottom - bottomFadeH, w.toFloat(), safe.bottom.toFloat(), bottomVignette)
+
+            // Shared frosted glass paints
+            val glassFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(168, 22, 14, 26)
+            }
+            val glassStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.6f
+                color = Color.argb(72, 255, 255, 255)
+            }
+
+            // Top-left floating frosted glass greeting pill
+            val greeting = PhotoRepository.getTimeGreeting("Kayalvizhi")
+            val pillH = (safeH * 0.105f).coerceIn(44f, 76f)
+            val pillRadius = pillH / 2f
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = (topBarH * 0.44f).coerceIn(20f, 36f)
+                textSize = (pillH * 0.45f).coerceIn(19f, 34f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.LEFT
-                setShadowLayer(4f, 0f, 2f, Color.argb(180, 0, 0, 0))
             }
+            val greetingText = if (photos.isNotEmpty()) greeting else "$greeting • Add photos on phone"
+            val hPad = pillH * 0.45f
+            val maxGreetingW = (safeW * 0.72f).coerceAtLeast(180f)
+            val greetingPillW = (titlePaint.measureText(greetingText) + hPad * 2f).coerceAtMost(maxGreetingW)
+            val greetingRect = RectF(
+                safe.left + pad,
+                safe.top + pad * 0.75f,
+                safe.left + pad + greetingPillW,
+                safe.top + pad * 0.75f + pillH
+            )
+            canvas.drawRoundRect(greetingRect, pillRadius, pillRadius, glassFill)
+            canvas.drawRoundRect(greetingRect, pillRadius, pillRadius, glassStroke)
+
             val fmTop = titlePaint.fontMetrics
-            val topTextY = (topBarTop + topBarH / 2f) - (fmTop.ascent + fmTop.descent) / 2f
-            canvas.drawText(topTitle, safe.left + safeW * 0.03f, topTextY, titlePaint)
+            val topTextY = greetingRect.centerY() - (fmTop.ascent + fmTop.descent) / 2f
+            val saveGreeting = canvas.save()
+            canvas.clipRect(greetingRect.left + hPad * 0.5f, greetingRect.top, greetingRect.right - hPad * 0.5f, greetingRect.bottom)
+            canvas.drawText(greetingText, greetingRect.left + hPad, topTextY, titlePaint)
+            canvas.restoreToCount(saveGreeting)
 
-            // Bottom soft gradient scrim + continuous 20 FPS news-scroll ticker inside safe insets
-            if (isTickerActive) {
-                val barH = (safeH * 0.125f).coerceIn(50f, 96f)
-                val barBottom = safe.bottom.toFloat()
-                val barTop = (barBottom - barH).coerceAtLeast(topBarTop + topBarH)
-                val scrimTop = (barTop - barH * 0.45f).coerceAtLeast(topBarTop + topBarH)
-
-                val bottomScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f,
-                        scrimTop,
-                        0f,
-                        barBottom,
-                        intArrayOf(
-                            Color.argb(0, 34, 10, 26),
-                            Color.argb(185, 34, 10, 26),
-                            Color.argb(230, 28, 8, 22)
-                        ),
-                        floatArrayOf(0f, 0.35f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
+            // Top-right frosted glass slide counter pill (e.g. "3 / 12")
+            if (photos.isNotEmpty()) {
+                val countText = "${currentIndex + 1} / ${photos.size}"
+                val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(253, 230, 138)
+                    textSize = (pillH * 0.42f).coerceIn(18f, 30f)
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
                 }
-                canvas.drawRect(
-                    safe.left.toFloat(),
-                    scrimTop,
-                    safe.right.toFloat(),
-                    barBottom,
-                    bottomScrimPaint
+                val countW = (countPaint.measureText(countText) + hPad * 1.6f).coerceAtLeast(pillH * 1.4f)
+                val countRect = RectF(
+                    safe.right - pad - countW,
+                    greetingRect.top,
+                    safe.right - pad,
+                    greetingRect.bottom
                 )
+                if (countRect.left > greetingRect.right + 10f) {
+                    canvas.drawRoundRect(countRect, pillRadius, pillRadius, glassFill)
+                    canvas.drawRoundRect(countRect, pillRadius, pillRadius, glassStroke)
+                    val fmC = countPaint.fontMetrics
+                    val countY = countRect.centerY() - (fmC.ascent + fmC.descent) / 2f
+                    canvas.drawText(countText, countRect.centerX(), countY, countPaint)
+                }
+            }
+
+            // Bottom floating frosted glass Love Letter ticker capsule (20 FPS)
+            if (isTickerActive) {
+                val barH = (safeH * 0.115f).coerceIn(46f, 82f)
+                val barRadius = barH / 2f
+                val capsuleRect = RectF(
+                    safe.left + pad,
+                    (safe.bottom - pad * 0.75f - barH).coerceAtLeast(greetingRect.bottom + 12f),
+                    safe.right - pad,
+                    safe.bottom - pad * 0.75f
+                )
+                val tickerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(192, 30, 14, 28)
+                }
+                canvas.drawRoundRect(capsuleRect, barRadius, barRadius, tickerFill)
+                canvas.drawRoundRect(capsuleRect, barRadius, barRadius, glassStroke)
 
                 val tickerStr = buildTickerText()
                 val tickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(253, 230, 138)
-                    textSize = (barH * 0.44f).coerceIn(20f, 36f)
+                    textSize = (barH * 0.45f).coerceIn(19f, 34f)
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.LEFT
-                    setShadowLayer(4f, 0f, 2f, Color.argb(190, 0, 0, 0))
                 }
                 val textWidth = tickerPaint.measureText(tickerStr).coerceAtLeast(1f)
-                tickerPixelX -= (safeW * 0.0045f)
+                tickerPixelX -= (capsuleRect.width() * 0.0045f)
                 if (tickerPixelX <= -textWidth) {
                     tickerPixelX += textWidth
                 }
 
-                val saveCount = canvas.save()
-                canvas.clipRect(safe.left.toFloat(), barTop, safe.right.toFloat(), barBottom)
+                val clipPath = Path().apply {
+                    addRoundRect(capsuleRect, barRadius, barRadius, Path.Direction.CW)
+                }
+                val saveTicker = canvas.save()
+                canvas.clipPath(clipPath)
                 val fm = tickerPaint.fontMetrics
-                val textY = (barTop + (barBottom - barTop) / 2f) - (fm.ascent + fm.descent) / 2f
-                var drawX = safe.left + tickerPixelX
-                while (drawX < safe.right) {
+                val textY = capsuleRect.centerY() - (fm.ascent + fm.descent) / 2f
+                var drawX = capsuleRect.left + tickerPixelX
+                while (drawX < capsuleRect.right) {
                     canvas.drawText(tickerStr, drawX, textY, tickerPaint)
                     drawX += textWidth
                 }
-                canvas.restoreToCount(saveCount)
+                canvas.restoreToCount(saveTicker)
             }
         } finally {
             try {

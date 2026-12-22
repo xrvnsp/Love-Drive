@@ -4,7 +4,7 @@
     android:id="@+id/previewRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#090B10"
+    android:background="#0A080D"
     android:orientation="vertical"
     android:padding="10dp">
 
@@ -20,22 +20,24 @@
             android:id="@+id/btnBack"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="← Back"
+            android:textColor="#FFFFFF"
             android:textSize="12sp"
-            app:cornerRadius="8dp" />
+            app:backgroundTint="#22FFFFFF"
+            app:cornerRadius="999dp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:background="#1E293B"
-            android:paddingHorizontal="8dp"
+            android:background="@drawable/bg_glass_pill"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
-            android:text="1280×720 (16:9)"
-            android:textColor="#93C5FD"
+            android:text="1280×720"
+            android:textColor="#FDE68A"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -47,36 +49,41 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnModeSplit"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="Split (Maps + Photo)"
+            android:text="Split"
             android:textSize="11sp"
-            app:cornerRadius="8dp" />
+            app:backgroundTint="#FA2D48"
+            app:cornerRadius="999dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnToggleLetter"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="💌 Scroll"
+            android:text="💌 Letter"
+            android:textColor="#FDE68A"
             android:textSize="11sp"
-            app:cornerRadius="8dp" />
+            app:backgroundTint="#24FFFFFF"
+            app:cornerRadius="999dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnModeFull"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Full Photo"
+            android:textColor="#FFFFFF"
             android:textSize="11sp"
-            app:cornerRadius="8dp" />
+            app:backgroundTint="#24FFFFFF"
+            app:cornerRadius="999dp" />
     </LinearLayout>
 
     <!-- 16:9 (1280x720) Centered Head Unit Container (Full-bleed in real Parked Mode) -->
@@ -92,10 +99,10 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="center"
-            app:cardBackgroundColor="#121620"
-            app:cardCornerRadius="16dp"
-            app:strokeColor="#334155"
-            app:strokeWidth="2dp">
+            app:cardBackgroundColor="#0E0B14"
+            app:cardCornerRadius="20dp"
+            app:strokeColor="#2EFFFFFF"
+            app:strokeWidth="1.5dp">
 
             <LinearLayout
                 android:id="@+id/headUnitInner"
@@ -118,8 +125,8 @@
                         android:layout_height="match_parent"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1.5"
-                        app:cardBackgroundColor="#162231"
-                        app:cardCornerRadius="12dp"
+                        app:cardBackgroundColor="#141E2B"
+                        app:cardCornerRadius="16dp"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -160,8 +167,8 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:gravity="center"
-                                android:text="🗺️ Live Navigation Active (1280×720)"
-                                android:textColor="#60A5FA"
+                                android:text="🗺️ Navigation Active (1280×720)"
+                                android:textColor="#93C5FD"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
 
@@ -181,81 +188,83 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <!-- Right / Full Panel: Clean Full-Photo Layout -->
+                    <!-- Right / Full Panel: Apple Music Ambient Glass Overlay over Full Photo -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/panelLoveDrive"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        app:cardBackgroundColor="#0E0C12"
-                        app:cardCornerRadius="12dp"
-                        app:strokeColor="#E91E63"
+                        app:cardBackgroundColor="#0A080D"
+                        app:cardCornerRadius="16dp"
+                        app:strokeColor="#2EFFFFFF"
                         app:strokeWidth="1dp">
 
-                        <LinearLayout
+                        <FrameLayout
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical">
+                            android:layout_height="match_parent">
 
                             <ImageView
                                 android:id="@+id/ivCarPhoto"
                                 android:layout_width="match_parent"
-                                android:layout_height="0dp"
-                                android:layout_weight="1"
+                                android:layout_height="match_parent"
                                 android:contentDescription="Full uncropped photo"
                                 android:scaleType="centerCrop" />
 
+                            <!-- Top Floating Frosted Glass Greeting Pill -->
                             <LinearLayout
-                                android:layout_width="match_parent"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:background="#1B1320"
+                                android:layout_gravity="top|start"
+                                android:layout_margin="12dp"
+                                android:background="@drawable/bg_glass_pill"
                                 android:orientation="vertical"
-                                android:paddingHorizontal="10dp"
-                                android:paddingVertical="6dp">
+                                android:paddingHorizontal="14dp"
+                                android:paddingVertical="7dp">
 
                                 <TextView
                                     android:id="@+id/tvCarTitle"
-                                    android:layout_width="match_parent"
+                                    android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:ellipsize="end"
-                                    android:gravity="center"
                                     android:maxLines="1"
                                     android:text="Good Afternoon, Kayalvizhi 🌤️"
                                     android:textColor="#FFFFFF"
-                                    android:textSize="13sp"
+                                    android:textSize="14sp"
                                     android:textStyle="bold" />
 
                                 <TextView
                                     android:id="@+id/tvCarSubtitle"
-                                    android:layout_width="match_parent"
+                                    android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:ellipsize="end"
-                                    android:gravity="center"
                                     android:maxLines="1"
                                     android:text="Days Together"
-                                    android:textColor="#F8BBD0"
+                                    android:textColor="#FFE4E6"
                                     android:textSize="11sp" />
                             </LinearLayout>
 
+                            <!-- Bottom Floating Frosted Glass Love Letter Capsule -->
                             <TextView
                                 android:id="@+id/tvLetterTicker"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:background="#2A0F1E"
+                                android:layout_gravity="bottom"
+                                android:layout_margin="12dp"
+                                android:background="@drawable/bg_glass_pill"
                                 android:ellipsize="marquee"
                                 android:focusable="true"
                                 android:focusableInTouchMode="true"
                                 android:marqueeRepeatLimit="marquee_forever"
-                                android:paddingHorizontal="10dp"
-                                android:paddingVertical="6dp"
+                                android:paddingHorizontal="16dp"
+                                android:paddingVertical="8dp"
                                 android:scrollHorizontally="true"
                                 android:singleLine="true"
                                 android:text="💌 Dear Kayalvizhi ❤️"
                                 android:textColor="#FDE68A"
-                                android:textSize="13sp"
+                                android:textSize="14sp"
                                 android:textStyle="bold"
                                 android:visibility="gone" />
-                        </LinearLayout>
+                        </FrameLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -265,7 +274,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="28dp"
                     android:layout_marginTop="6dp"
-                    android:background="#0B0E14"
+                    android:background="#09070C"
                     android:gravity="center"
                     android:orientation="horizontal">
 

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.LoveDrive" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#E91E63</item>
+        <item name="colorPrimary">#FA2D48</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#F472B6</item>
-        <item name="colorSurface">#14101A</item>
-        <item name="colorSurfaceContainerHigh">#1E1626</item>
-        <item name="android:windowBackground">#0E0C12</item>
+        <item name="colorSecondary">#FDE68A</item>
+        <item name="colorSurface">#120F17</item>
+        <item name="colorSurfaceContainerHigh">#1D1724</item>
+        <item name="android:windowBackground">#0A080D</item>
     </style>
 </resources>
