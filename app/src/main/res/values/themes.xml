@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LoveDrive" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#C2185B</item>
+    <style name="Theme.LoveDrive" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#E91E63</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#AD1457</item>
-        <item name="android:statusBarColor">#880E4F</item>
+        <item name="colorSecondary">#F472B6</item>
+        <item name="colorSurface">#14101A</item>
+        <item name="colorSurfaceContainerHigh">#1E1626</item>
+        <item name="android:windowBackground">#0E0C12</item>
     </style>
 </resources>

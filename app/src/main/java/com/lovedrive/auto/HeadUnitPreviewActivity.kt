@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import android.view.View
+import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,6 +27,7 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
     private var isSplitMode = true
     private var isLetterPlaying = false
     private var isPlaying = true
+    private var isCarDisplay = false
 
     private val carSyncListener: (String) -> Unit = { action ->
         handler.post {
@@ -71,7 +73,7 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
         } else {
             Display.DEFAULT_DISPLAY
         }
-        val isCarDisplay = displayId != Display.DEFAULT_DISPLAY
+        isCarDisplay = displayId != Display.DEFAULT_DISPLAY
         if (!isCarDisplay && packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_LANDSCAPE)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -80,12 +82,30 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         // AR-1 / AR-2: Protect interactive UI from system bars and display cutouts
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, windowInsets ->
+        ViewCompat.setOnApplyWindowInsetsListener(binding.previewRoot) { v, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            val basePad = if (isCarDisplay) 0 else (10 * resources.displayMetrics.density).toInt()
+            v.setPadding(
+                insets.left + basePad,
+                insets.top + basePad,
+                insets.right + basePad,
+                insets.bottom + basePad
+            )
             windowInsets
+        }
+
+        // Auto-hide simulator chrome when running on the real Android Auto Parked Mode display
+        if (isCarDisplay) {
+            binding.simulatorTopBar.visibility = View.GONE
+            binding.simulatorBottomDock.visibility = View.GONE
+            (binding.headUnitHost.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
+            binding.headUnitInner.setPadding(0, 0, 0, 0)
+            binding.headUnitFrame.radius = 0f
+            binding.headUnitFrame.strokeWidth = 0
+            binding.panelLoveDrive.radius = 0f
+            binding.panelLoveDrive.strokeWidth = 0
         }
 
         photos = PhotoRepository.getPhotos(this)
@@ -108,22 +128,23 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
             renderPhoto()
         }
 
-        binding.headUnitFrame.post {
-            val parent = binding.headUnitFrame.parent as View
-            val availW = parent.width
-            val availH = parent.height
-            if (availW > 0 && availH > 0) {
-                val targetW = minOf(availW, (availH * 16f / 9f).toInt())
-                val targetH = (targetW * 9f / 16f).toInt()
-                binding.headUnitFrame.layoutParams = binding.headUnitFrame.layoutParams.apply {
-                    width = targetW
-                    height = targetH
+        if (!isCarDisplay) {
+            binding.headUnitFrame.post {
+                val parent = binding.headUnitFrame.parent as View
+                val availW = parent.width
+                val availH = parent.height
+                if (availW > 0 && availH > 0) {
+                    val targetW = minOf(availW, (availH * 16f / 9f).toInt())
+                    val targetH = (targetW * 9f / 16f).toInt()
+                    binding.headUnitFrame.layoutParams = binding.headUnitFrame.layoutParams.apply {
+                        width = targetW
+                        height = targetH
+                    }
                 }
             }
         }
 
         val startWithLetter = intent.getBooleanExtra(EXTRA_START_LETTER, false)
-        // In Android Auto parked mode (CAR_LAUNCHER), launch directly into Full Photo + scrolling letter
         val startFull = isCarDisplay || startWithLetter
         isLetterPlaying = if (isCarDisplay) PhotoRepository.getCarTickerEnabled(this) else startWithLetter
         setSplitMode(!startFull)
@@ -146,10 +167,10 @@ class HeadUnitPreviewActivity : AppCompatActivity() {
     }
 
     private fun setSplitMode(isSplit: Boolean) {
-        isSplitMode = isSplit
-        binding.panelMaps.visibility = if (isSplit) View.VISIBLE else View.GONE
-        binding.btnModeSplit.alpha = if (isSplit) 1.0f else 0.6f
-        binding.btnModeFull.alpha = if (isSplit) 0.6f else 1.0f
+        isSplitMode = if (isCarDisplay) false else isSplit
+        binding.panelMaps.visibility = if (isSplitMode) View.VISIBLE else View.GONE
+        binding.btnModeSplit.alpha = if (isSplitMode) 1.0f else 0.6f
+        binding.btnModeFull.alpha = if (isSplitMode) 0.6f else 1.0f
         updateLetterTicker()
         renderPhoto()
     }

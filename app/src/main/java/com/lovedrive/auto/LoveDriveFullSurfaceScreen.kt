@@ -2,8 +2,10 @@ package com.lovedrive.auto
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +26,10 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     SurfaceCallback,
     DefaultLifecycleObserver {
 
+    companion object {
+        private const val CROSSFADE_DURATION_MS = 450L
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var surfaceContainer: SurfaceContainer? = null
     private var visibleRect: Rect = Rect()
@@ -35,6 +41,8 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     private var tickerPixelX = 0f
     private var cachedKey: String? = null
     private var cachedFrame: Bitmap? = null
+    private var previousFrame: Bitmap? = null
+    private var transitionStartMs = 0L
     private var lastAdvanceMs = System.currentTimeMillis()
     private lateinit var voiceHelper: VoiceGreetingHelper
     private var hasGreeted = false
@@ -54,8 +62,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     if (photos.isNotEmpty() && currentIndex >= photos.size) {
                         currentIndex = 0
                     }
-                    cachedKey = null
-                    cachedFrame = null
+                    beginPhotoTransition()
                     invalidate()
                     drawFrameToSurface()
                 }
@@ -70,8 +77,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             if (isPlaying && photos.isNotEmpty() && now - lastAdvanceMs >= intervalMs) {
                 lastAdvanceMs = now
                 currentIndex = (currentIndex + 1) % photos.size
-                cachedKey = null
-                cachedFrame = null
+                beginPhotoTransition()
             }
             drawFrameToSurface()
             handler.postDelayed(this, 50L)
@@ -80,6 +86,15 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
 
     init {
         lifecycle.addObserver(this)
+    }
+
+    private fun beginPhotoTransition() {
+        if (cachedFrame != null && !cachedFrame!!.isRecycled) {
+            previousFrame = cachedFrame
+            transitionStartMs = System.currentTimeMillis()
+        }
+        cachedKey = null
+        cachedFrame = null
     }
 
     override fun onCreate(owner: LifecycleOwner) {
@@ -114,6 +129,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
 
     override fun onSurfaceAvailable(container: SurfaceContainer) {
         surfaceContainer = container
+        previousFrame = null
         cachedKey = null
         cachedFrame = null
         drawFrameToSurface()
@@ -140,8 +156,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         if (photos.isEmpty()) return
         currentIndex = (currentIndex + 1) % photos.size
         lastAdvanceMs = System.currentTimeMillis()
-        cachedKey = null
-        cachedFrame = null
+        beginPhotoTransition()
         drawFrameToSurface()
     }
 
@@ -150,8 +165,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         if (photos.isEmpty()) return
         currentIndex = (currentIndex - 1 + photos.size) % photos.size
         lastAdvanceMs = System.currentTimeMillis()
-        cachedKey = null
-        cachedFrame = null
+        beginPhotoTransition()
         drawFrameToSurface()
     }
 
@@ -225,11 +239,23 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     }
                 }
                 if (bmp != null) {
-                    canvas.drawBitmap(bmp, 0f, 0f, null)
+                    val prev = previousFrame
+                    val elapsed = System.currentTimeMillis() - transitionStartMs
+                    if (prev != null && !prev.isRecycled && elapsed < CROSSFADE_DURATION_MS) {
+                        val progress = (elapsed.toFloat() / CROSSFADE_DURATION_MS).coerceIn(0f, 1f)
+                        canvas.drawBitmap(prev, 0f, 0f, null)
+                        val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                            alpha = (progress * 255f).toInt().coerceIn(0, 255)
+                        }
+                        canvas.drawBitmap(bmp, 0f, 0f, fadePaint)
+                    } else {
+                        previousFrame = null
+                        canvas.drawBitmap(bmp, 0f, 0f, null)
+                    }
                 }
             }
 
-            // Top translucent greeting header anchored inside Android Auto's visibleArea safe insets
+            // Soft top gradient scrim anchored inside Android Auto's visibleArea safe insets
             val greeting = PhotoRepository.getTimeGreeting("Kayalvizhi")
             val topTitle = if (photos.isNotEmpty()) {
                 "$greeting  •  ${currentIndex + 1}/${photos.size}"
@@ -237,51 +263,79 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 "$greeting  •  Add photos in Love Drive phone app"
             }
 
-            val topBarH = (safeH * 0.11f).coerceIn(44f, 84f)
+            val topBarH = (safeH * 0.12f).coerceIn(48f, 92f)
             val topBarTop = safe.top.toFloat()
-            val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(165, 16, 12, 22)
+            val topScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f,
+                    topBarTop,
+                    0f,
+                    topBarTop + topBarH * 1.45f,
+                    intArrayOf(
+                        Color.argb(205, 14, 10, 20),
+                        Color.argb(120, 14, 10, 20),
+                        Color.argb(0, 14, 10, 20)
+                    ),
+                    floatArrayOf(0f, 0.65f, 1f),
+                    Shader.TileMode.CLAMP
+                )
             }
             canvas.drawRect(
                 safe.left.toFloat(),
                 topBarTop,
                 safe.right.toFloat(),
-                topBarTop + topBarH,
-                topPaint
+                topBarTop + topBarH * 1.45f,
+                topScrimPaint
             )
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = (topBarH * 0.48f).coerceIn(20f, 38f)
+                textSize = (topBarH * 0.44f).coerceIn(20f, 36f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.LEFT
+                setShadowLayer(4f, 0f, 2f, Color.argb(180, 0, 0, 0))
             }
             val fmTop = titlePaint.fontMetrics
             val topTextY = (topBarTop + topBarH / 2f) - (fmTop.ascent + fmTop.descent) / 2f
             canvas.drawText(topTitle, safe.left + safeW * 0.03f, topTextY, titlePaint)
 
-            // Bottom continuous 20 FPS news-scroll ticker anchored inside visibleArea safe insets
+            // Bottom soft gradient scrim + continuous 20 FPS news-scroll ticker inside safe insets
             if (isTickerActive) {
-                val barH = (safeH * 0.12f).coerceIn(48f, 92f)
+                val barH = (safeH * 0.125f).coerceIn(50f, 96f)
                 val barBottom = safe.bottom.toFloat()
                 val barTop = (barBottom - barH).coerceAtLeast(topBarTop + topBarH)
-                val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(220, 38, 12, 28)
+                val scrimTop = (barTop - barH * 0.45f).coerceAtLeast(topBarTop + topBarH)
+
+                val bottomScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f,
+                        scrimTop,
+                        0f,
+                        barBottom,
+                        intArrayOf(
+                            Color.argb(0, 34, 10, 26),
+                            Color.argb(185, 34, 10, 26),
+                            Color.argb(230, 28, 8, 22)
+                        ),
+                        floatArrayOf(0f, 0.35f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
                 }
                 canvas.drawRect(
                     safe.left.toFloat(),
-                    barTop,
+                    scrimTop,
                     safe.right.toFloat(),
                     barBottom,
-                    barPaint
+                    bottomScrimPaint
                 )
 
                 val tickerStr = buildTickerText()
                 val tickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(253, 230, 138)
-                    textSize = (barH * 0.46f).coerceIn(20f, 38f)
+                    textSize = (barH * 0.44f).coerceIn(20f, 36f)
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.LEFT
+                    setShadowLayer(4f, 0f, 2f, Color.argb(190, 0, 0, 0))
                 }
                 val textWidth = tickerPaint.measureText(tickerStr).coerceAtLeast(1f)
                 tickerPixelX -= (safeW * 0.0045f)

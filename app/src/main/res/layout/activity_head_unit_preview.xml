@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/previewRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#090B10"
     android:orientation="vertical"
-    android:padding="10dp"
-    android:background="#090B10">
+    android:padding="10dp">
 
-    <!-- Compact Landscape Top Controls -->
+    <!-- Compact Landscape Top Controls (Auto-hidden in real Android Auto Parked Mode) -->
     <LinearLayout
+        android:id="@+id/simulatorTopBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -46,9 +48,9 @@
             android:id="@+id/btnModeSplit"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:layout_marginEnd="6dp"
             android:text="Split (Maps + Photo)"
             android:textSize="11sp"
             app:cornerRadius="8dp" />
@@ -58,15 +60,15 @@
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:layout_marginEnd="6dp"
             android:text="💌 Scroll"
             android:textSize="11sp"
             app:cornerRadius="8dp" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnModeFull" 
+            android:id="@+id/btnModeFull"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
@@ -77,12 +79,13 @@
             app:cornerRadius="8dp" />
     </LinearLayout>
 
-    <!-- 16:9 (1280x720) Centered Head Unit Container -->
+    <!-- 16:9 (1280x720) Centered Head Unit Container (Full-bleed in real Parked Mode) -->
     <FrameLayout
+        android:id="@+id/headUnitHost"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="8dp">
+        android:layout_marginTop="8dp"
+        android:layout_weight="1">
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/headUnitFrame"
@@ -95,6 +98,7 @@
             app:strokeWidth="2dp">
 
             <LinearLayout
+                android:id="@+id/headUnitInner"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="vertical"
@@ -107,13 +111,13 @@
                     android:layout_weight="1"
                     android:orientation="horizontal">
 
-                    <!-- Left Panel: Simulated Google Maps (hidden in Full Photo) -->
+                    <!-- Left Panel: Simulated Google Maps (hidden in Full Photo & Parked Mode) -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/panelMaps"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_weight="1.5"
                         android:layout_marginEnd="8dp"
+                        android:layout_weight="1.5"
                         app:cardBackgroundColor="#162231"
                         app:cardCornerRadius="12dp"
                         app:strokeWidth="0dp">
@@ -177,7 +181,7 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <!-- Right / Full Panel: Clean Full-Photo Layout (No Buttons, No Cut) -->
+                    <!-- Right / Full Panel: Clean Full-Photo Layout -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/panelLoveDrive"
                         android:layout_width="0dp"
@@ -198,8 +202,8 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="0dp"
                                 android:layout_weight="1"
-                                android:scaleType="centerCrop"
-                                android:contentDescription="Full uncropped photo" />
+                                android:contentDescription="Full uncropped photo"
+                                android:scaleType="centerCrop" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -228,7 +232,7 @@
                                     android:ellipsize="end"
                                     android:gravity="center"
                                     android:maxLines="1"
-                                    android:text="1,027d • 69d to 3rd Anniv"
+                                    android:text="Days Together"
                                     android:textColor="#F8BBD0"
                                     android:textSize="11sp" />
                             </LinearLayout>
@@ -255,8 +259,9 @@
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
-                <!-- Simulated Android Auto Bottom Dock -->
+                <!-- Simulated Android Auto Bottom Dock (Auto-hidden in real Parked Mode) -->
                 <LinearLayout
+                    android:id="@+id/simulatorBottomDock"
                     android:layout_width="match_parent"
                     android:layout_height="28dp"
                     android:layout_marginTop="6dp"

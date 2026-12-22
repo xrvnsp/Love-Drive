@@ -1,26 +1,42 @@
 package com.lovedrive.auto
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
-import android.widget.EditText
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.lovedrive.auto.databinding.ActivityMainBinding
 import com.lovedrive.auto.databinding.ItemPhotoBinding
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var adapter: PhotoAdapter
     private lateinit var voiceHelper: VoiceGreetingHelper
+    private var isCarPlaying = true
+
+    private val thumbExecutor = Executors.newFixedThreadPool(2)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
 
     private val pickMedia = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(50)
@@ -34,10 +50,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        adapter = PhotoAdapter { photo ->
+        // Android 15 (API 35) edge-to-edge safe insets for status bar, cutouts, and nav bar
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
+        binding.tvVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+
+        adapter = PhotoAdapter(
+            thumbCache = thumbCache,
+            thumbExecutor = thumbExecutor,
+            mainHandler = mainHandler
+        ) { photo ->
+            thumbCache.remove(photo.id)
             PhotoRepository.deletePhoto(photo)
             refreshList()
             notifyServiceReload()
@@ -67,12 +100,6 @@ class MainActivity : AppCompatActivity() {
             if (isChecked) voiceHelper.speakStartupGreeting()
         }
 
-        binding.switchHideSeekbar.isChecked = PhotoRepository.getHideSeekbar(this)
-        binding.switchHideSeekbar.setOnCheckedChangeListener { _, isChecked ->
-            PhotoRepository.setHideSeekbar(this, isChecked)
-            notifyServiceReload()
-        }
-
         val savedInterval = PhotoRepository.getIntervalSeconds(this)
         binding.sliderInterval.value = savedInterval.toFloat()
         binding.tvIntervalLabel.text = "Slide Interval: ${savedInterval}s"
@@ -95,11 +122,18 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, HeadUnitPreviewActivity::class.java))
         }
 
+        updatePlayButtonLabel()
         binding.btnTogglePlay.setOnClickListener {
+            isCarPlaying = !isCarPlaying
+            updatePlayButtonLabel()
             PhotoRepository.notifyCarSync(PhotoRepository.SYNC_TOGGLE_PLAY)
         }
 
         refreshList()
+    }
+
+    private fun updatePlayButtonLabel() {
+        binding.btnTogglePlay.text = if (isCarPlaying) "⏸ Pause Car" else "▶ Resume Car"
     }
 
     private fun showLetterDialog() {
@@ -154,6 +188,9 @@ class MainActivity : AppCompatActivity() {
         val photos = PhotoRepository.getPhotos(this)
         adapter.submit(photos)
         binding.tvCount.text = "${photos.size} photo(s) ready for Android Auto"
+        val isEmpty = photos.isEmpty()
+        binding.emptyPhotosCard.visibility = if (isEmpty) View.VISIBLE else View.GONE
+        binding.rvPhotos.visibility = if (isEmpty) View.GONE else View.VISIBLE
     }
 
     private fun notifyServiceReload() {
@@ -161,11 +198,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        thumbExecutor.shutdownNow()
+        thumbCache.evictAll()
         voiceHelper.shutdown()
         super.onDestroy()
     }
 
     private class PhotoAdapter(
+        private val thumbCache: LruCache<String, Bitmap>,
+        private val thumbExecutor: java.util.concurrent.ExecutorService,
+        private val mainHandler: Handler,
         private val onRemove: (LovePhoto) -> Unit
     ) : RecyclerView.Adapter<PhotoAdapter.VH>() {
 
@@ -186,8 +228,24 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            val bmp = PhotoRepository.loadCarBitmap(item.file, 300)
-            holder.binding.ivThumb.setImageBitmap(bmp)
+            holder.binding.ivThumb.tag = item.id
+            val cached = thumbCache.get(item.id)
+            if (cached != null && !cached.isRecycled) {
+                holder.binding.ivThumb.setImageBitmap(cached)
+            } else {
+                holder.binding.ivThumb.setImageDrawable(null)
+                thumbExecutor.execute {
+                    val bmp = PhotoRepository.loadCarBitmap(item.file, 300)
+                    if (bmp != null) {
+                        thumbCache.put(item.id, bmp)
+                        mainHandler.post {
+                            if (holder.binding.ivThumb.tag == item.id) {
+                                holder.binding.ivThumb.setImageBitmap(bmp)
+                            }
+                        }
+                    }
+                }
+            }
             holder.binding.btnRemove.setOnClickListener { onRemove(item) }
         }
 
