@@ -1,10 +1,17 @@
 package com.lovedrive.auto
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.LruCache
@@ -12,10 +19,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -48,13 +57,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val mirrorCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val intent = Intent(this, CarMirrorService::class.java).apply {
+                action = CarMirrorService.ACTION_START
+                putExtra(CarMirrorService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(CarMirrorService.EXTRA_DATA, result.data)
+            }
+            ContextCompat.startForegroundService(this, intent)
+            Toast.makeText(this, "Mirroring active on Android Auto surface", Toast.LENGTH_SHORT).show()
+            updateWorkaroundButtons()
+        }
+    }
+
+    private val mirrorStateListener: (String) -> Unit = { action ->
+        if (action == PhotoRepository.SYNC_MIRROR_CHANGED) {
+            mainHandler.post { updateWorkaroundButtons() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Android 15 (API 35) edge-to-edge safe insets for status bar, cutouts, and nav bar
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { v, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -64,6 +93,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        PhotoRepository.registerCarSyncListener(mirrorStateListener)
 
         adapter = PhotoAdapter(
             thumbCache = thumbCache,
@@ -129,11 +159,96 @@ class MainActivity : AppCompatActivity() {
             PhotoRepository.notifyCarSync(PhotoRepository.SYNC_TOGGLE_PLAY)
         }
 
+        // Workaround #4: MediaProjection Phone-to-Car Mirroring
+        binding.btnMirrorCar.setOnClickListener {
+            if (CarMirrorService.isMirroringActive) {
+                CarMirrorService.stopMirroring(this)
+                updateWorkaroundButtons()
+            } else {
+                val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mirrorCaptureLauncher.launch(mgr.createScreenCaptureIntent())
+            }
+        }
+
+        // Workaround #3: Notification Access for Live Now Playing Pill
+        binding.btnNowPlayingAccess.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        // Workaround #5: Live Sideload Installer Attribution & Wireless ADB Helper
+        binding.btnCarSetup.setOnClickListener {
+            showCarSetupDialog()
+        }
+
+        updateWorkaroundButtons()
         refreshList()
     }
 
+    override fun onResume() {
+        super.onResume()
+        updateWorkaroundButtons()
+    }
+
     private fun updatePlayButtonLabel() {
-        binding.btnTogglePlay.text = if (isCarPlaying) "⏸ Pause Car" else "▶ Resume Car"
+        binding.btnTogglePlay.text = if (isCarPlaying) "⏸ Pause" else "▶ Resume"
+    }
+
+    private fun updateWorkaroundButtons() {
+        binding.btnMirrorCar.text = if (CarMirrorService.isMirroringActive) "⏹ Stop Mirror" else "📺 Mirror"
+        val hasNotif = NowPlayingListenerService.isPermissionGranted(this)
+        binding.btnNowPlayingAccess.text = if (hasNotif) "🎵 Music ON" else "🎵 Music Pill"
+    }
+
+    private fun getInstallerPackageName(): String? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun showCarSetupDialog() {
+        val installer = getInstallerPackageName() ?: "unknown (direct sideload)"
+        val isPlayAttributed = installer == "com.android.vending"
+        val hasMusic = NowPlayingListenerService.isPermissionGranted(this)
+        val adbInstallCmd = "adb install -r -i com.android.vending LoveDrive-debug.apk"
+        val adbMirrorCmd = "adb shell appops set com.lovedrive.auto PROJECT_MEDIA allow"
+
+        val msg = buildString {
+            appendLine("Installer attribution: $installer")
+            appendLine(if (isPlayAttributed) "✅ Android Auto sideload trust OK" else "⚠️ Direct sideload may hide CarAppService on Android Auto.")
+            appendLine()
+            appendLine("Now Playing pill: ${if (hasMusic) "✅ Granted" else "❌ Tap Music Pill to grant"}")
+            appendLine()
+            appendLine("1) Play-attributed install (PC / Wireless ADB / Shizuku):")
+            appendLine(adbInstallCmd)
+            appendLine()
+            appendLine("2) Optional silent mirror permission:")
+            appendLine(adbMirrorCmd)
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⚙️ Android Auto & ADB Setup")
+            .setMessage(msg)
+            .setPositiveButton("Copy Install CMD") { _, _ ->
+                copyToClipboard("ADB Install", adbInstallCmd)
+            }
+            .setNeutralButton("Copy Mirror CMD") { _, _ ->
+                copyToClipboard("ADB Mirror", adbMirrorCmd)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, "Copied $label command", Toast.LENGTH_SHORT).show()
     }
 
     private fun showLetterDialog() {
@@ -198,6 +313,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        PhotoRepository.unregisterCarSyncListener(mirrorStateListener)
         thumbExecutor.shutdownNow()
         thumbCache.evictAll()
         voiceHelper.shutdown()

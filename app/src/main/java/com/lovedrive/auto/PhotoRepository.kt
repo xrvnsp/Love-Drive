@@ -64,6 +64,8 @@ object PhotoRepository {
 
     const val SYNC_RELOAD = "sync_reload"
     const val SYNC_TOGGLE_PLAY = "sync_toggle_play"
+    const val SYNC_NOW_PLAYING = "sync_now_playing"
+    const val SYNC_MIRROR_CHANGED = "sync_mirror_changed"
 
     private val syncListeners = CopyOnWriteArraySet<(String) -> Unit>()
 

@@ -22,6 +22,7 @@ import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import kotlin.math.abs
 
 class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     Screen(carContext),
@@ -30,16 +31,19 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
 
     companion object {
         private const val CROSSFADE_DURATION_MS = 450L
+        private const val FRAME_INTERVAL_MS = 16L // ~60 FPS on hardware canvas
     }
 
     private val handler = Handler(Looper.getMainLooper())
     private var surfaceContainer: SurfaceContainer? = null
     private var visibleRect: Rect = Rect()
     private var stableRect: Rect = Rect()
+    private var lastTickerRect: RectF = RectF()
     private var photos: List<LovePhoto> = emptyList()
     private var currentIndex = 0
     private var isPlaying = true
     private var isTickerActive = true
+    private var isMirrorBound = false
     private var tickerPixelX = 0f
     private var cachedKey: String? = null
     private var cachedFrame: Bitmap? = null
@@ -56,7 +60,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     isPlaying = !isPlaying
                     lastAdvanceMs = System.currentTimeMillis()
                     invalidate()
-                    drawFrameToSurface()
+                    if (!isMirrorBound) drawFrameToSurface()
                 }
                 PhotoRepository.SYNC_RELOAD -> {
                     photos = PhotoRepository.getPhotos(carContext)
@@ -66,7 +70,14 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     }
                     beginPhotoTransition()
                     invalidate()
-                    drawFrameToSurface()
+                    if (!isMirrorBound) drawFrameToSurface()
+                }
+                PhotoRepository.SYNC_NOW_PLAYING -> {
+                    if (!isMirrorBound) drawFrameToSurface()
+                }
+                PhotoRepository.SYNC_MIRROR_CHANGED -> {
+                    syncMirrorBinding()
+                    invalidate()
                 }
             }
         }
@@ -74,6 +85,10 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
 
     private val renderRunnable = object : Runnable {
         override fun run() {
+            if (CarMirrorService.isMirroringActive) {
+                if (!isMirrorBound) syncMirrorBinding()
+                return
+            }
             val now = System.currentTimeMillis()
             val intervalMs = PhotoRepository.getIntervalSeconds(carContext) * 1000L
             if (isPlaying && photos.isNotEmpty() && now - lastAdvanceMs >= intervalMs) {
@@ -82,7 +97,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 beginPhotoTransition()
             }
             drawFrameToSurface()
-            handler.postDelayed(this, 50L)
+            handler.postDelayed(this, FRAME_INTERVAL_MS)
         }
     }
 
@@ -97,6 +112,29 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         }
         cachedKey = null
         cachedFrame = null
+    }
+
+    private fun syncMirrorBinding() {
+        val container = surfaceContainer
+        if (CarMirrorService.isMirroringActive && container != null) {
+            val surface = container.surface
+            if (surface != null && surface.isValid) {
+                handler.removeCallbacks(renderRunnable)
+                isMirrorBound = CarMirrorService.attachCarSurface(
+                    surface,
+                    container.width,
+                    container.height,
+                    container.dpi
+                )
+                return
+            }
+        }
+        if (isMirrorBound) {
+            CarMirrorService.detachCarSurface()
+            isMirrorBound = false
+        }
+        handler.removeCallbacks(renderRunnable)
+        handler.post(renderRunnable)
     }
 
     override fun onCreate(owner: LifecycleOwner) {
@@ -115,17 +153,24 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             hasGreeted = true
             voiceHelper.speakStartupGreeting()
         }
-        handler.removeCallbacks(renderRunnable)
-        handler.post(renderRunnable)
+        syncMirrorBinding()
     }
 
     override fun onStop(owner: LifecycleOwner) {
         handler.removeCallbacks(renderRunnable)
+        if (isMirrorBound) {
+            CarMirrorService.detachCarSurface()
+            isMirrorBound = false
+        }
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
         PhotoRepository.unregisterCarSyncListener(carSyncListener)
         handler.removeCallbacks(renderRunnable)
+        if (isMirrorBound) {
+            CarMirrorService.detachCarSurface()
+            isMirrorBound = false
+        }
         voiceHelper.shutdown()
     }
 
@@ -134,22 +179,58 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         previousFrame = null
         cachedKey = null
         cachedFrame = null
-        drawFrameToSurface()
+        syncMirrorBinding()
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         visibleRect = Rect(visibleArea)
-        drawFrameToSurface()
+        if (!isMirrorBound) drawFrameToSurface()
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
         stableRect = Rect(stableArea)
-        drawFrameToSurface()
+        if (!isMirrorBound) drawFrameToSurface()
     }
 
     override fun onSurfaceDestroyed(container: SurfaceContainer) {
         if (surfaceContainer === container) {
+            if (isMirrorBound) {
+                CarMirrorService.detachCarSurface()
+                isMirrorBound = false
+            }
             surfaceContainer = null
+        }
+    }
+
+    // Workaround #2: Direct canvas touch zones (Car App API 5+)
+    override fun onClick(x: Float, y: Float) {
+        if (isMirrorBound) return
+        val container = surfaceContainer ?: return
+        val w = container.width.toFloat().coerceAtLeast(1f)
+        if (isTickerActive && lastTickerRect.contains(x, y)) {
+            isTickerActive = !isTickerActive
+            PhotoRepository.setCarTickerEnabled(carContext, isTickerActive)
+            invalidate()
+            drawFrameToSurface()
+            return
+        }
+        when {
+            x < w * 0.25f -> prevPhoto()
+            x > w * 0.75f -> nextPhoto()
+            else -> {
+                isPlaying = !isPlaying
+                lastAdvanceMs = System.currentTimeMillis()
+                invalidate()
+                drawFrameToSurface()
+            }
+        }
+    }
+
+    // Workaround #2: Swipe left/right gestures on canvas (Car App API 2+)
+    override fun onFling(velocityX: Float, velocityY: Float) {
+        if (isMirrorBound) return
+        if (abs(velocityX) > 250f && abs(velocityX) > abs(velocityY)) {
+            if (velocityX < 0f) nextPhoto() else prevPhoto()
         }
     }
 
@@ -207,6 +288,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
     }
 
     private fun drawFrameToSurface() {
+        if (isMirrorBound) return
         val container = surfaceContainer ?: return
         val surface = container.surface ?: return
         if (!surface.isValid) return
@@ -217,10 +299,15 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         val safeH = safe.height().toFloat().coerceAtLeast(1f)
         val pad = (safeW * 0.022f).coerceIn(14f, 30f)
 
+        // Workaround #1: Prefer GPU-accelerated lockHardwareCanvas() with safe CPU fallback
         val canvas = try {
-            surface.lockCanvas(null)
+            surface.lockHardwareCanvas()
         } catch (_: Exception) {
-            null
+            try {
+                surface.lockCanvas(null)
+            } catch (_: Exception) {
+                null
+            }
         } ?: return
 
         try {
@@ -242,23 +329,39 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     }
                 }
                 if (bmp != null) {
+                    val now = System.currentTimeMillis()
+                    val intervalMs = (PhotoRepository.getIntervalSeconds(carContext) * 1000L).coerceAtLeast(3000L)
+                    val slideFraction = ((now - lastAdvanceMs).toFloat() / intervalMs.toFloat()).coerceIn(0f, 1f)
+                    // Subtle 60 FPS Ken Burns slow zoom (1.00x -> 1.05x) + gentle pan
+                    val kbScale = if (isPlaying) 1.0f + (0.05f * slideFraction) else 1.02f
+                    val panDir = if (currentIndex % 2 == 0) 1f else -1f
+                    val kbPanX = if (isPlaying) panDir * (w * 0.012f * (slideFraction - 0.5f)) else 0f
+
                     val prev = previousFrame
-                    val elapsed = System.currentTimeMillis() - transitionStartMs
+                    val elapsed = now - transitionStartMs
                     if (prev != null && !prev.isRecycled && elapsed < CROSSFADE_DURATION_MS) {
                         val progress = (elapsed.toFloat() / CROSSFADE_DURATION_MS).coerceIn(0f, 1f)
                         canvas.drawBitmap(prev, 0f, 0f, null)
+                        val saveKb = canvas.save()
+                        canvas.scale(kbScale, kbScale, w / 2f, h / 2f)
+                        canvas.translate(kbPanX, 0f)
                         val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
                             alpha = (progress * 255f).toInt().coerceIn(0, 255)
                         }
                         canvas.drawBitmap(bmp, 0f, 0f, fadePaint)
+                        canvas.restoreToCount(saveKb)
                     } else {
                         previousFrame = null
-                        canvas.drawBitmap(bmp, 0f, 0f, null)
+                        val saveKb = canvas.save()
+                        canvas.scale(kbScale, kbScale, w / 2f, h / 2f)
+                        canvas.translate(kbPanX, 0f)
+                        canvas.drawBitmap(bmp, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+                        canvas.restoreToCount(saveKb)
                     }
                 }
             }
 
-            // Subtle ambient edge vignettes (Apple Music style — lets the photo breathe)
+            // Subtle ambient edge vignettes
             val topFadeH = (safeH * 0.20f).coerceIn(70f, 150f)
             val topVignette = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
@@ -279,7 +382,6 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             }
             canvas.drawRect(0f, safe.bottom - bottomFadeH, w.toFloat(), safe.bottom.toFloat(), bottomVignette)
 
-            // Shared frosted glass paints
             val glassFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(168, 22, 14, 26)
             }
@@ -319,7 +421,41 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             canvas.drawText(greetingText, greetingRect.left + hPad, topTextY, titlePaint)
             canvas.restoreToCount(saveGreeting)
 
-            // Top-right frosted glass slide counter pill (e.g. "3 / 12")
+            // Workaround #3: Live Now Playing frosted glass pill below greeting
+            val nowPlaying = NowPlayingListenerService.getCurrentTrack()
+            if (nowPlaying != null && nowPlaying.isPlaying) {
+                val npText = if (nowPlaying.artist.isNotEmpty()) {
+                    "🎵 ${nowPlaying.title} — ${nowPlaying.artist}"
+                } else {
+                    "🎵 ${nowPlaying.title}"
+                }
+                val npH = (pillH * 0.78f).coerceIn(34f, 58f)
+                val npRadius = npH / 2f
+                val npPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(255, 228, 230)
+                    textSize = (npH * 0.46f).coerceIn(15f, 26f)
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textAlign = Paint.Align.LEFT
+                }
+                val npPad = npH * 0.42f
+                val npW = (npPaint.measureText(npText) + npPad * 2f).coerceAtMost(safeW * 0.65f)
+                val npRect = RectF(
+                    greetingRect.left,
+                    greetingRect.bottom + 8f,
+                    greetingRect.left + npW,
+                    greetingRect.bottom + 8f + npH
+                )
+                canvas.drawRoundRect(npRect, npRadius, npRadius, glassFill)
+                canvas.drawRoundRect(npRect, npRadius, npRadius, glassStroke)
+                val fmNp = npPaint.fontMetrics
+                val npY = npRect.centerY() - (fmNp.ascent + fmNp.descent) / 2f
+                val saveNp = canvas.save()
+                canvas.clipRect(npRect.left + npPad * 0.4f, npRect.top, npRect.right - npPad * 0.4f, npRect.bottom)
+                canvas.drawText(npText, npRect.left + npPad, npY, npPaint)
+                canvas.restoreToCount(saveNp)
+            }
+
+            // Top-right frosted glass slide counter pill
             if (photos.isNotEmpty()) {
                 val countText = "${currentIndex + 1} / ${photos.size}"
                 val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -344,7 +480,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                 }
             }
 
-            // Bottom floating frosted glass Love Letter ticker capsule (20 FPS)
+            // Bottom floating frosted glass Love Letter ticker capsule (~60 FPS smooth scroll)
             if (isTickerActive) {
                 val barH = (safeH * 0.115f).coerceIn(46f, 82f)
                 val barRadius = barH / 2f
@@ -354,6 +490,7 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     safe.right - pad,
                     safe.bottom - pad * 0.75f
                 )
+                lastTickerRect = RectF(capsuleRect)
                 val tickerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.argb(192, 30, 14, 28)
                 }
@@ -368,7 +505,8 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     textAlign = Paint.Align.LEFT
                 }
                 val textWidth = tickerPaint.measureText(tickerStr).coerceAtLeast(1f)
-                tickerPixelX -= (capsuleRect.width() * 0.0045f)
+                // Scaled for 60 FPS smoothness (1.5px per 16ms frame on 1280px screen)
+                tickerPixelX -= (capsuleRect.width() * 0.0014f)
                 if (tickerPixelX <= -textWidth) {
                     tickerPixelX += textWidth
                 }
@@ -386,6 +524,8 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
                     drawX += textWidth
                 }
                 canvas.restoreToCount(saveTicker)
+            } else {
+                lastTickerRect.setEmpty()
             }
         } finally {
             try {
@@ -421,10 +561,17 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
             )
             .addAction(
                 Action.Builder()
-                    .setTitle(if (isTickerActive) "Letter ON" else "Letter OFF")
+                    .setTitle(
+                        if (CarMirrorService.isMirroringActive) "Stop Mirror"
+                        else if (isTickerActive) "Letter ON" else "Letter OFF"
+                    )
                     .setOnClickListener {
-                        isTickerActive = !isTickerActive
-                        PhotoRepository.setCarTickerEnabled(carContext, isTickerActive)
+                        if (CarMirrorService.isMirroringActive) {
+                            CarMirrorService.stopMirroring(carContext)
+                        } else {
+                            isTickerActive = !isTickerActive
+                            PhotoRepository.setCarTickerEnabled(carContext, isTickerActive)
+                        }
                         invalidate()
                     }
                     .build()

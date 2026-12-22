@@ -5,6 +5,11 @@
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
+    <!-- Foreground service permissions for MediaProjection phone-to-car mirroring (Android 14/15) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- DO-1: Declare car-unsupported hardware features as optional -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
@@ -63,6 +68,23 @@
                 <category android:name="androidx.car.app.category.NAVIGATION" />
             </intent-filter>
         </service>
+
+        <!-- Workaround #3: Live Spotify / YT Music Now Playing pill via MediaSessionManager -->
+        <service
+            android:name=".NowPlayingListenerService"
+            android:exported="true"
+            android:label="Love Drive Now Playing"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Workaround #4: MediaProjection Phone-to-Car Surface Mirroring Service -->
+        <service
+            android:name=".CarMirrorService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
     </application>
 
