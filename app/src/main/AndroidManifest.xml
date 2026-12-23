@@ -5,6 +5,10 @@
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
+    <!-- GitHub Releases auto-check and in-app APK updater -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Optional GPS speed HUD pill (clock works without location) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -29,6 +33,17 @@
         android:roundIcon="@drawable/ic_love_drive"
         android:supportsRtl="true"
         android:theme="@style/Theme.LoveDrive">
+
+        <!-- FileProvider for in-app APK update installer -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Template-only descriptor so Android Auto launches the Fullscreen Canvas while driving -->
         <meta-data

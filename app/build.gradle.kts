@@ -11,8 +11,8 @@ android {
         applicationId = "com.lovedrive.auto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "6.6"
+        versionCode = 23
+        versionName = "6.7"
     }
 
     buildTypes {

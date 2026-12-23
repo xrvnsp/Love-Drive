@@ -7,7 +7,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +22,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
@@ -33,7 +38,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.lovedrive.auto.databinding.ActivityMainBinding
 import com.lovedrive.auto.databinding.ItemPhotoBinding
+import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -43,9 +50,26 @@ class MainActivity : AppCompatActivity() {
     private var isCarPlaying = true
 
     private val thumbExecutor = Executors.newFixedThreadPool(2)
+    private val updateExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    private var latestAvailableRelease: ReleaseInfo? = null
+    private var pendingInstallApk: File? = null
+    private var isCheckingUpdate = false
+
+    private val unknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = pendingInstallApk
+        if (apk != null && apk.exists() && GitHubUpdater.canInstallPackages(this)) {
+            pendingInstallApk = null
+            GitHubUpdater.launchApkInstaller(this, apk)
+        } else if (apk != null) {
+            Toast.makeText(this, "Allow 'Install unknown apps' to finish updating", Toast.LENGTH_LONG).show()
+        }
     }
 
     private val locationPermLauncher = registerForActivityResult(
@@ -102,6 +126,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        binding.tvVersionBadge.setOnClickListener {
+            val cached = latestAvailableRelease
+            if (cached != null) {
+                showUpdateDialog(cached)
+            } else {
+                checkForGitHubUpdate(userInitiated = true)
+            }
+        }
         PhotoRepository.registerCarSyncListener(mirrorStateListener)
 
         adapter = PhotoAdapter(
@@ -207,11 +239,161 @@ class MainActivity : AppCompatActivity() {
 
         updateWorkaroundButtons()
         refreshList()
+
+        // Automatic GitHub Releases check (respects 3-hour cooldown unless tapped manually)
+        if (GitHubUpdater.shouldRunAutoCheck(this)) {
+            checkForGitHubUpdate(userInitiated = false)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         updateWorkaroundButtons()
+    }
+
+    private fun checkForGitHubUpdate(userInitiated: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        if (userInitiated) {
+            Toast.makeText(this, "Checking GitHub Releases...", Toast.LENGTH_SHORT).show()
+        }
+
+        updateExecutor.execute {
+            val release = GitHubUpdater.fetchLatestRelease()
+            mainHandler.post {
+                isCheckingUpdate = false
+                if (isFinishing || isDestroyed) return@post
+
+                if (release == null) {
+                    if (userInitiated) {
+                        Toast.makeText(this, "Could not reach GitHub Releases", Toast.LENGTH_SHORT).show()
+                    }
+                    return@post
+                }
+
+                GitHubUpdater.markCheckedNow(this)
+                if (GitHubUpdater.isNewerVersion(release.versionName, BuildConfig.VERSION_NAME)) {
+                    latestAvailableRelease = release
+                    binding.tvVersionBadge.text = "⬆ v${release.versionName}"
+                    binding.tvVersionBadge.setTextColor(Color.parseColor("#86EFAC"))
+                    showUpdateDialog(release)
+                } else if (userInitiated) {
+                    Toast.makeText(
+                        this,
+                        "Love Drive v${BuildConfig.VERSION_NAME} is up to date",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(release: ReleaseInfo) {
+        val notesPreview = if (release.releaseNotes.length > 900) {
+            release.releaseNotes.take(900).trimEnd() + "…"
+        } else {
+            release.releaseNotes
+        }
+
+        val message = buildString {
+            appendLine("Installed: v${BuildConfig.VERSION_NAME}  →  Latest: v${release.versionName}")
+            appendLine()
+            appendLine(notesPreview)
+            appendLine()
+            append("Note: If Android Auto hides Love Drive after an in-app update, re-run the Play-attributed ADB install in ⚙️ ADB.")
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🚀 Update Available (${release.tagName})")
+            .setMessage(message)
+            .setPositiveButton("Download & Install") { _, _ ->
+                startApkDownload(release)
+            }
+            .setNeutralButton("GitHub Release") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+            }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    private fun startApkDownload(release: ReleaseInfo) {
+        val cancelled = AtomicBoolean(false)
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad / 2)
+        }
+        val statusText = TextView(this).apply {
+            text = "Connecting to GitHub..."
+            textSize = 14f
+        }
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            max = 100
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = pad / 2 }
+        }
+        container.addView(statusText)
+        container.addView(progressBar)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Downloading ${release.tagName}")
+            .setView(container)
+            .setCancelable(false)
+            .setNegativeButton("Cancel") { _, _ ->
+                cancelled.set(true)
+            }
+            .create()
+        dialog.show()
+
+        updateExecutor.execute {
+            val result = GitHubUpdater.downloadApk(
+                context = this,
+                downloadUrl = release.apkDownloadUrl,
+                cancelled = cancelled
+            ) { percent, downloadedKb, totalKb ->
+                mainHandler.post {
+                    if (isFinishing || isDestroyed || !dialog.isShowing) return@post
+                    if (percent in 0..100 && totalKb > 0) {
+                        progressBar.isIndeterminate = false
+                        progressBar.progress = percent
+                        statusText.text = "Downloading... $percent% ($downloadedKb / $totalKb KB)"
+                    } else {
+                        progressBar.isIndeterminate = true
+                        statusText.text = "Downloading... $downloadedKb KB"
+                    }
+                }
+            }
+
+            mainHandler.post {
+                if (dialog.isShowing) dialog.dismiss()
+                if (isFinishing || isDestroyed) return@post
+
+                result.onSuccess { apkFile ->
+                    if (GitHubUpdater.canInstallPackages(this)) {
+                        GitHubUpdater.launchApkInstaller(this, apkFile)
+                    } else {
+                        pendingInstallApk = apkFile
+                        Toast.makeText(
+                            this,
+                            "Enable 'Allow from this source' to install the update",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        unknownSourcesLauncher.launch(GitHubUpdater.createUnknownSourcesIntent(this))
+                    }
+                }.onFailure { err ->
+                    if (!cancelled.get()) {
+                        Toast.makeText(
+                            this,
+                            "Update failed: ${err.message ?: "network error"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
     }
 
     private fun updatePlayButtonLabel() {
@@ -249,6 +431,7 @@ class MainActivity : AppCompatActivity() {
             appendLine(if (isPlayAttributed) "✅ Android Auto sideload trust OK" else "⚠️ Direct sideload may hide CarAppService on Android Auto.")
             appendLine()
             appendLine("Now Playing pill: ${if (hasMusic) "✅ Granted" else "❌ Tap Music Pill to grant"}")
+            appendLine("Updates: Tap the v${BuildConfig.VERSION_NAME} pill at the top-right anytime to check GitHub Releases.")
             appendLine()
             appendLine("1) Play-attributed install (PC / Wireless ADB / Shizuku):")
             appendLine(adbInstallCmd)
@@ -340,6 +523,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         PhotoRepository.unregisterCarSyncListener(mirrorStateListener)
         thumbExecutor.shutdownNow()
+        updateExecutor.shutdownNow()
         thumbCache.evictAll()
         voiceHelper.shutdown()
         super.onDestroy()
