@@ -27,7 +27,6 @@
 
     <application
         android:allowBackup="true"
-        android:appCategory="game"
         android:icon="@drawable/ic_love_drive"
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_love_drive"
@@ -45,7 +44,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Template-only descriptor so Android Auto launches the Fullscreen Canvas while driving -->
+        <!-- Template-only descriptor so Android Auto launches the Driving-Mode Navigation Surface -->
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
@@ -65,19 +64,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Fullscreen Head Unit Player & Android Auto Parked Mode (Android 15+ CAR_LAUNCHER) -->
+        <!-- Phone-only 1280x720 Head Unit Simulator (no CAR_LAUNCHER parked-only lock) -->
         <activity
             android:name=".HeadUnitPreviewActivity"
             android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|density"
-            android:exported="true"
-            android:label="Love Drive (Parked)">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.CAR_LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:exported="false"
+            android:label="Love Drive Preview" />
 
-        <!-- Driving-Mode Fullscreen Surface Canvas Service -->
+        <!-- Sole Android Auto Entry Point: Driving-Mode Fullscreen Navigation Surface Service -->
         <service
             android:name=".LoveDriveCarAppService"
             android:exported="true"

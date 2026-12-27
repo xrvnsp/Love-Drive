@@ -2,6 +2,10 @@
 
 All notable changes to **Love Drive** are documented here.
 
+## [6.8] - 2026-12-27
+### Fixed
+- **Driving-Mode "Not available while driving" Fix (`AndroidManifest.xml`, `LoveDriveFullSurfaceScreen`):** Removed parked-only `android:appCategory="game"` and `CAR_LAUNCHER` intent filter from `HeadUnitPreviewActivity` so Android Auto exclusively launches `LoveDriveCarAppService` (`androidx.car.app.category.NAVIGATION`), which stays available while driving. Registered `NavigationManagerCallback` on `NavigationManager` for clean host lifecycle compliance.
+
 ## [6.7] - 2026-12-23
 ### Added
 - **Automatic GitHub Releases Check & In-App Updater (`GitHubUpdater`, `MainActivity`):** Automatically checks `api.github.com/repos/xrvnsp/Love-Drive/releases/latest` on launch (with 3-hour cooldown) and on demand by tapping the top-right version pill. Highlights available updates (`⬆ vX.Y`), displays release notes, downloads `LoveDrive-debug.apk` with live progress, verifies APK ZIP header (`PK\x03\x04`) and file size, handles Android's `REQUEST_INSTALL_PACKAGES` permission flow, and launches the system installer via `FileProvider`.

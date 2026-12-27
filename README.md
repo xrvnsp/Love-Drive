@@ -2,7 +2,7 @@
 
 **Love Drive** is a personal Kotlin Android Auto app built for the **Hyundai Exter (`1280×720`)** head unit and **Samsung Galaxy S24 Ultra** (Android 15). It turns the car display into a 60 FPS, full-bleed memory frame with an Apple Music + Retro glass UI, Ken Burns photo motion, scrolling love letter ticker, live Spotify/YouTube Music Now Playing pill, night-drive auto-dimming, live clock & GPS speed HUD, and phone-to-car screen mirroring—supporting both **Driving Mode** (`CarAppService` surface canvas) and **Parked Mode** (Android 15+ `CAR_LAUNCHER`).
 
-[![Version](https://img.shields.io/badge/Version-v6.7-e91e63?style=for-the-badge)](https://github.com/xrvnsp/Love-Drive/releases/latest)
+[![Version](https://img.shields.io/badge/Version-v6.8-e91e63?style=for-the-badge)](https://github.com/xrvnsp/Love-Drive/releases/latest)
 [![Android](https://img.shields.io/badge/Android-API%2035%20%2F%20Kotlin-3ddc84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/xrvnsp/Love-Drive)
 [![Download Latest APK](https://img.shields.io/badge/Download-LoveDrive--debug.apk-2563eb?style=for-the-badge&logo=github)](https://github.com/xrvnsp/Love-Drive/releases/latest/download/LoveDrive-debug.apk)
 
@@ -44,7 +44,7 @@ Android Auto tightly locks down third-party apps to rigid templates (`MediaBrows
 
 ---
 
-## ✨ Key Features (v6.7)
+## ✨ Key Features (v6.8)
 
 - **Automatic GitHub Releases Updater (`GitHubUpdater`):** Checks `releases/latest` on launch (3-hour cooldown) and on tap of the top-right version pill, downloads `LoveDrive-debug.apk` with live progress, verifies APK ZIP headers (`PK\x03\x04`), and launches Android's installer via `FileProvider`.
 - **Fullscreen 60 FPS Car Canvas:** Uncropped multi-pass blur-fit photos with Ken Burns motion, 450ms alpha crossfades, and soft vertical `LinearGradient` scrims.

@@ -19,6 +19,8 @@ import androidx.car.app.SurfaceContainer
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.NavigationManager
+import androidx.car.app.navigation.NavigationManagerCallback
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -167,6 +169,14 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         photos = PhotoRepository.getPhotos(carContext)
         PhotoRepository.registerCarSyncListener(carSyncListener)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
+        try {
+            carContext.getCarService(NavigationManager::class.java)
+                .setNavigationManagerCallback(object : NavigationManagerCallback {
+                    override fun onStopNavigation() {}
+                    override fun onAutoDriveEnabled() {}
+                })
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStart(owner: LifecycleOwner) {
@@ -199,6 +209,10 @@ class LoveDriveFullSurfaceScreen(carContext: CarContext) :
         if (isMirrorBound) {
             CarMirrorService.detachCarSurface()
             isMirrorBound = false
+        }
+        try {
+            carContext.getCarService(NavigationManager::class.java).clearNavigationManagerCallback()
+        } catch (_: Exception) {
         }
         voiceHelper.shutdown()
     }
